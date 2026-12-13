@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { unzipSync, strFromU8 } from 'fflate';
 import { CAT, wood, oak, dark, grey, cream, metal, mirror, glassM, white, stone, glow, screen } from './catalog.js';
 import { EN } from './lang-en.js';
@@ -35,7 +36,7 @@ function makeApi(m, files) {
   const ctx = P => ({ project: P, get: (obj, key, def) => optValue(obj, m.id, key, def), setting: (key, def) => optValue(P, m.id, key, def) });
   const on = kind => fn => hooks[kind].push({ id: m.id, fn: (a, b, P) => fn(a, b, ctx(P)) });
   return {
-    apiVersion: API_VERSION, THREE, lib: { RoomEnvironment, RoundedBoxGeometry },
+    apiVersion: API_VERSION, THREE, lib: { RoomEnvironment, RoundedBoxGeometry, GLTFLoader },
     materials: { wood, oak, dark, grey, cream, metal, mirror, glass: glassM, white, stone, glow, screen },
     catalog: CAT, lang: () => S.lang, t,
     asset: path => { if (!files[path]) throw new Error(`${m.id}: ${path} ontbreekt`); return (urls[path] ||= URL.createObjectURL(new Blob([files[path]], { type: MIME[path.split('.').pop()] || 'application/octet-stream' }))); },

@@ -17,6 +17,9 @@ Inpakken: zet de map in `plugins/<id>/` en draai `npm run plugins`; het resultaa
 | `api.THREE` | three.js (zelfde versie als de app) |
 | `api.lib.RoomEnvironment` | studio-omgeving voor reflecties |
 | `api.lib.RoundedBoxGeometry` | blok met afgeronde randen (zachte kussens) |
+| `api.lib.GLTFLoader` | 3D-modellen (.glb) uit de plugin laden, met `api.asset('models/x.glb')` |
+
+Materiaalnaam `deco` = boeken, sierkussens en vazen.
 | `api.materials` | gedeelde materialen van de catalogus (`wood`, `oak`, `metal`, `glass`, …) |
 | `api.catalog` | de meubelcatalogus (lezen, of uitbreiden met `addCatalog`) |
 | `api.asset(pad)` | URL van een bestand in je plugin, bijv. `api.asset('tex/hout.jpg')` |

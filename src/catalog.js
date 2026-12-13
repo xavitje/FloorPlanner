@@ -17,7 +17,7 @@ export const glow=new THREE.MeshStandardMaterial({color:0xfff4d6,emissive:0xffd9
 export const leaf=M(0x3f7d3a),leaf2=M(0x5c9a4c);
 for(const [k,m] of Object.entries({wood,oak,dark,grey,cream,metal,mirror,screen,glow,leaf,leaf2}))m.name=k; // names let plugins recognise materials
 white.name='white';glassM.name='glass';
-export const deco=[0xc4826a,0x5d7a8c,0xe0b84a,0x8c6a5d,0x6f8f5f,0xd9d2c5,0x3e4a5c,0xb33b3b].map(M);
+export const deco=[0xc4826a,0x5d7a8c,0xe0b84a,0x8c6a5d,0x6f8f5f,0xd9d2c5,0x3e4a5c,0xb33b3b].map(M);for(const m of deco)m.name='deco'; // books, cushions, vases
 export const legs=(p,i,y2,r,mat)=>{for(const a of[-1,1])for(const e of[-1,1])p.cy(a*(p.x-i),e*(p.z-i),r,0,y2,mat);};
 export const groove=(p,a,y1,y2)=>p.b(a-0.004,p.z,a+0.004,p.z+0.004,y1,y2,dark);
 export const knob=(p,a,y)=>p.b(a-0.04,p.z,a+0.04,p.z+0.02,y-0.01,y+0.01,metal);
