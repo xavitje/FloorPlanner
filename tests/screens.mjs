@@ -13,8 +13,9 @@ const url = 'http://localhost:5299/';
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 860 }, locale: 'nl-NL' });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'nl-NL' });
   page.on('pageerror', e => errors.push(String(e)));
+  page.setDefaultTimeout(180000); // CI machines render 3D in software: slow
   await page.goto(url); await page.waitForTimeout(3000);
   await page.goto(url); await page.waitForTimeout(1500); // second load: Vite has finished optimising dependencies
   const plugin = readFileSync('dist-plugins/realistisch.hpplugin').toString('base64');
@@ -25,7 +26,12 @@ try {
   await page.reload(); await page.waitForTimeout(2000);
   await page.click('#new'); await page.check('input[value=sample]'); await page.click('.mfoot button.primary');
   await page.waitForTimeout(8000); // models load in the background
-  const shot = async name => { await page.waitForTimeout(3000); await page.locator('#view').screenshot({ path: `${out}/${name}.png` }); console.log(`${out}/${name}.png`); };
+  // page screenshot of the view's area: an element screenshot waits for a 'stable' frame, which never comes while the 3D view keeps rendering on a slow machine
+  const shot = async name => {
+    await page.waitForTimeout(3000);
+    const clip = await page.locator('#view').boundingBox();
+    await page.screenshot({ path: `${out}/${name}.png`, clip, animations: 'disabled' }); console.log(`${out}/${name}.png`);
+  };
   await shot('1-3d');
   await page.click('#vtop'); await shot('2-bovenaf');
   await page.click('#vwalk'); await page.waitForTimeout(800);
