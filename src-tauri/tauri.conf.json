@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Huisplanner", "width": 1360, "height": 860, "minWidth": 960, "minHeight": 620 }
+      { "title": "Huisplanner", "width": 1360, "height": 860, "minWidth": 960, "minHeight": 620, "zoomHotkeysEnabled": true }
     ],
     "security": { "csp": null }
   },

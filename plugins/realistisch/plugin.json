@@ -1,7 +1,7 @@
 {
   "id": "realistisch",
   "name": "Realistisch",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Huisplanner",
   "description": "Echte materialen voor muren, vloeren en meubels, met reflecties en zachtere belichting. Kies per kamer de vloer en muren, en per meubel het materiaal. Textures: Poly Haven (CC0).",
   "main": "main.js",

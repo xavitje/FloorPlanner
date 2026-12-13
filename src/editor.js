@@ -216,7 +216,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   function startWalk() {
     stopDrawing(); select(null);
     viewMode = 'walk'; cam = fpCam; pctl.enabled = octl.enabled = false; pctl.autoRotate = false;
-    gWalls.scale.y = 1; hint.hidden = true;
+    gWalls.scale.y = 1; hint.hidden = true; fpCam.fov = 72; fpCam.updateProjectionMatrix();
     for (const [id, k] of [['#v3d', '3d'], ['#vtop', 'top'], ['#vwalk', 'walk']]) $(id, root).classList.toggle('on', k === 'walk');
     const tg = pctl.target, room = P.rooms.slice().sort((a, b) => polyArea(b.pts) - polyArea(a.pts))[0];
     const [x, z] = room ? polyCentroid(room.pts) : [tg.x, tg.z];
@@ -929,6 +929,13 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   octl.enableRotate = false; octl.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   octl.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
   octl.minZoom = 0.2; octl.maxZoom = 20; octl.screenSpacePanning = true;
+  // walking: scroll or pinch zooms the view by narrowing the field of view (3D and top view zoom via OrbitControls)
+  el.addEventListener('wheel', e => {
+    if (viewMode !== 'walk') return;
+    e.preventDefault();
+    fpCam.fov = THREE.MathUtils.clamp(fpCam.fov * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), 25, 90);
+    fpCam.updateProjectionMatrix();
+  }, { passive: false });
 
   async function leave(fn) { await save(); close(); fn(); }
   $('#back', root).onclick = () => leave(onBack);

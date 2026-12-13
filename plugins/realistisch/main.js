@@ -3,7 +3,7 @@
 export default function activate(api) {
   const { THREE } = api;
 
-  // id: [Dutch name, English name, texture, tile size in metres, tint with the chosen colour?, roughness]
+  // id: [Dutch name, English name, texture, tile size in metres, tint with the chosen colour?, roughness, relief, 'f' fabric / 'l' leather]
   const FLOOR = {
     eiken: ['Eiken parket', 'Oak parquet', 'wood_floor', 1.7, 0, 0.6],
     laminaat: ['Laminaat licht', 'Light laminate', 'laminate_floor_02', 1.7, 0, 0.55],
@@ -31,13 +31,14 @@ export default function activate(api) {
     lichthout: ['Licht hout', 'Light wood', 'fine_grained_wood', 0.6, 0, 0.55],
     donkerhout: ['Donker hout', 'Dark wood', 'dark_wood', 2, 0, 0.5],
     noten: ['Notenhout', 'Walnut', 'rosewood_veneer1', 2.43, 0, 0.5],
-    linnen: ['Linnen', 'Linen', 'rough_linen', 0.27, 1, 0.95],
-    velours: ['Velours', 'Velvet', 'velour_velvet', 0.28, 1, 0.75],
-    wol: ['Wol visgraat', 'Herringbone wool', 'poly_wool_herringbone', 0.27, 1, 0.95],
-    teddy: ['Teddy (bouclé)', 'Teddy (bouclé)', 'curly_teddy_natural', 0.33, 1, 1],
-    leer: ['Leer bruin', 'Brown leather', 'brown_leather', 0.4, 0, 0.45],
-    leerkleur: ['Leer (eigen kleur)', 'Leather (own colour)', 'leather_white', 0.3, 1, 0.45],
-    denim: ['Denim', 'Denim', 'denim_fabric', 0.1, 1, 0.9],
+    // fabrics: tile a bit larger than life and stronger relief, otherwise the weave is lost at furniture distance
+    linnen: ['Linnen', 'Linen', 'rough_linen', 0.45, 1, 0.95, 1.8, 'f'],
+    velours: ['Velours', 'Velvet', 'velour_velvet', 0.35, 1, 0.8, 1.2, 'f'],
+    wol: ['Wol visgraat', 'Herringbone wool', 'poly_wool_herringbone', 0.45, 1, 0.95, 1.6, 'f'],
+    teddy: ['Teddy (bouclé)', 'Teddy (bouclé)', 'curly_teddy_natural', 0.33, 1, 1, 1, 'f'],
+    leer: ['Leer bruin', 'Brown leather', 'brown_leather', 0.4, 0, 0.45, 1.2, 'l'],
+    leerkleur: ['Leer (eigen kleur)', 'Leather (own colour)', 'leather_white', 0.3, 1, 0.45, 1.5, 'l'],
+    denim: ['Denim', 'Denim', 'denim_fabric', 0.35, 1, 0.9, 1, 'f'],
     steen: ['Composiet (grijs)', 'Composite (grey)', 'concrete_floor_02', 2, 0, 0.35],
     natuursteenblad: ['Natuursteen', 'Natural stone', 'marble_01', 1.5, 0, 0.35],
     lak: ['Gelakt (glad)', 'Lacquered (smooth)', null, 1, 1, 0.3],
@@ -67,9 +68,13 @@ export default function activate(api) {
     return texCache[k];
   }
   function make(def, color) {
-    const [, , t, size, tint, rough] = def;
-    const m = new THREE.MeshStandardMaterial({ color: tint && color ? color : 0xffffff, roughness: rough, metalness: 0 });
-    if (t) { m.map = tex(t, 'diff', size); m.normalMap = tex(t, 'nor', size); m.normalScale.set(0.7, 0.7); }
+    const [, , t, size, tint, rough, relief = 0.7, kind] = def;
+    const base = { color: tint && color ? color : 0xffffff, roughness: rough, metalness: 0 };
+    // sheen gives fabric its soft bright edges; white so the colour picker can keep changing only .color
+    const m = kind === 'f' ? new THREE.MeshPhysicalMaterial({ ...base, sheen: t === 'velour_velvet' ? 0.6 : 0.3, sheenRoughness: 0.5, sheenColor: 0xffffff })
+      : new THREE.MeshStandardMaterial(base);
+    if (t) { m.map = tex(t, 'diff', size); m.normalMap = tex(t, 'nor', size); m.normalScale.set(relief, relief); }
+    m.userData.soft = !!kind;
     return m;
   }
   const shared = (L, id, color) => (matCache[`${id}|${color}`] ||= make(L[id], color));
@@ -158,9 +163,17 @@ export default function activate(api) {
     const chroma = Math.max(col.r, col.g, col.b) - Math.min(col.r, col.g, col.b);
     const woody = chroma > 0.12 && hsl.h > 0.04 && hsl.h < 0.15 && hsl.l < 0.8; // cream/white = painted, not wood
     if (woody) return hsl.l > 0.58 ? 'lichthout' : hsl.l > 0.38 ? 'eik' : 'donkerhout';
+    if (c.cat === 'Stoelen & krukken') return 'leerkleur'; // seats are upholstered or leather, rarely plain paint
     return hsl.l < 0.2 ? 'mat' : 'lak';
   }
   let mirrorM, metalM, glassM;
+  const Rounded = api.lib.RoundedBoxGeometry; // missing in apps older than 0.4.1
+  function soften(o) { // sharp boxes read as plastic; padded parts get rounded edges
+    const { width: w, height: h, depth: d } = o.geometry.parameters, r = Math.min(0.035, Math.min(w, h, d) * 0.3);
+    if (r < 0.004) return;
+    o.geometry.dispose();
+    o.geometry = new Rounded(w, h, d, 2, r);
+  }
   api.onItem((g, it, ctx) => {
     if (!on(ctx) || it.t.startsWith('m:')) return;
     const c = api.catalog[it.t]; if (!c) return;
@@ -186,6 +199,7 @@ export default function activate(api) {
       else if (n === 'glass') m = glassM;
       if (!m) return;
       o.material = m;
+      if (m === main && m.userData.soft && Rounded && o.geometry.type === 'BoxGeometry') soften(o);
       if (m.map) uvMetres(o.geometry);
     });
     if (main) g.userData.m = main;

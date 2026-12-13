@@ -10,6 +10,10 @@ import { loadPlugins, plugins } from './plugins.js';
 import { toast } from './util.js';
 import { t } from './i18n.js';
 
+// Pinch and ctrl+scroll zoom the 3D view, never the whole app (WebView2 zoom is on so the pinch reaches the page).
+addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && ['=', '+', '-', '0'].includes(e.key)) e.preventDefault(); });
+
 const root = document.getElementById('app');
 let screen = 'home';
 applyTheme();
