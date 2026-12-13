@@ -1,0 +1,11 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.exe
+*.msi
+*.dmg
+*.tgz
+*.log
+.DS_Store
+Thumbs.db

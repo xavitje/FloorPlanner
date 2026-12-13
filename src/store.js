@@ -1,0 +1,97 @@
+// Project storage + file dialogs. Inside Tauri: JSON files in the app-data folder and native dialogs.
+// In a plain browser (for development/testing): IndexedDB and <input type=file>/download links.
+export const isTauri = !!window.__TAURI_INTERNALS__;
+
+let fs, dlg;
+async function tauri() {
+  if (!fs) {
+    fs = await import('@tauri-apps/plugin-fs');
+    dlg = await import('@tauri-apps/plugin-dialog');
+    await fs.mkdir('projects', { baseDir: fs.BaseDirectory.AppData, recursive: true });
+    await fs.mkdir('library', { baseDir: fs.BaseDirectory.AppData, recursive: true });
+  }
+  return { fs, dlg, base: { baseDir: fs.BaseDirectory.AppData } };
+}
+
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('huisplanner', 2);
+    r.onupgradeneeded = () => { for (const n of ['projects', 'library']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(mode, fn, store = 'projects') {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode), q = fn(t.objectStore(store));
+    t.oncomplete = () => res(q?.result);
+    t.onerror = () => rej(t.error);
+  });
+}
+
+// Generic JSON collections: 'projects' (one file per project) and 'library' (one file per model pack).
+async function listAll(dir) {
+  if (!isTauri) return (await tx('readonly', s => s.getAll(), dir)) || [];
+  const { fs, base } = await tauri();
+  const out = [];
+  for (const e of await fs.readDir(dir, base)) {
+    if (!e.name.endsWith('.json')) continue;
+    try { out.push(JSON.parse(await fs.readTextFile(dir + '/' + e.name, base))); } catch (err) { console.warn('Kapot bestand', e.name, err); }
+  }
+  return out;
+}
+async function put(dir, obj) {
+  if (!isTauri) return tx('readwrite', s => s.put(JSON.parse(JSON.stringify(obj))), dir);
+  const { fs, base } = await tauri();
+  // write-then-rename so a crash mid-save never leaves a half-written file
+  await fs.writeTextFile(`${dir}/${obj.id}.tmp`, JSON.stringify(obj), base);
+  await fs.rename(`${dir}/${obj.id}.tmp`, `${dir}/${obj.id}.json`, { oldPathBaseDir: fs.BaseDirectory.AppData, newPathBaseDir: fs.BaseDirectory.AppData });
+}
+async function del(dir, id) {
+  if (!isTauri) return tx('readwrite', s => s.delete(id), dir);
+  const { fs, base } = await tauri();
+  await fs.remove(`${dir}/${id}.json`, base);
+}
+export const listProjects = () => listAll('projects');
+export const saveProject = p => { p.updated = Date.now(); return put('projects', p); };
+export const deleteProject = id => del('projects', id);
+export const listPacks = () => listAll('library');
+export const savePack = p => put('library', p);
+export const deletePack = id => del('library', id);
+
+// Ask the user for a file. Returns {name, bytes} or null.
+export async function pickFile(label, exts) {
+  exts = [...new Set(exts.flatMap(e => [e, e.toUpperCase()]))];
+  if (isTauri) {
+    const { fs, dlg } = await tauri();
+    const path = await dlg.open({ multiple: false, filters: [{ name: label, extensions: exts }] });
+    if (!path) return null;
+    return { name: String(path).split(/[\\/]/).pop(), bytes: await fs.readFile(path) };
+  }
+  return new Promise(res => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = exts.map(e => '.' + e).join(',');
+    i.onchange = async () => { const f = i.files[0]; res(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null); };
+    i.click();
+  });
+}
+
+// Save bytes (Uint8Array) or text under a suggested name. Returns true when written.
+export async function saveFile(name, data, label, ext) {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  if (isTauri) {
+    const { fs, dlg } = await tauri();
+    const path = await dlg.save({ defaultPath: name, filters: [{ name: label, extensions: [ext] }] });
+    if (!path) return false;
+    await fs.writeFile(path, bytes);
+    return true;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes]));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return true;
+}

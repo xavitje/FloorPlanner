@@ -1,0 +1,27 @@
+{
+  "name": "huisplanner",
+  "version": "0.3.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri",
+    "test": "node tests/catalog.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource/figtree": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "dxf-parser": "^1.1.2",
+    "fflate": "^0.8.2",
+    "jspdf": "^2.5.2",
+    "pdfjs-dist": "^4.10.38",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "vite": "^6.4.6"
+  },
+  "private": true,
+  "type": "module"
+}
