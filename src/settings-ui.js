@@ -4,6 +4,7 @@ import { importPack } from './library.js';
 import { t } from './i18n.js';
 import { esc, modal, confirmBox, toast } from './util.js';
 import pkg from '../package.json';
+import { plugins, installPlugin, removePlugin } from './plugins.js';
 
 const opt = (name, cur, list) => `<select name="${name}">${list.map(([v, n]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
 const numF = (name, label, v, min, max, step, unit) => `<label class="fld">${label} <span><input name="${name}" type="number" min="${min}" max="${max}" step="${step}" value="${v}"> ${unit}</span></label>`;
@@ -40,9 +41,19 @@ export async function openSettings() {
       <p class="mut">${t('Een .zip met .glb-, .gltf- of .obj-modellen. De modellen zijn daarna in al je projecten te gebruiken.')}</p>
       <ul class="packs" id="packs">${packList()}</ul>
       <button type="button" id="addpack">${t('Modelpakket toevoegen…')}</button>
+      <h3>${t('Plugins')}</h3>
+      <p class="mut">${t('Plugins voegen functies toe, zoals realistische materialen. Installeer alleen plugins die je vertrouwt: ze hebben dezelfde rechten als de app.')}</p>
+      <ul class="packs">${plugins.length ? plugins.map(p => `<li><span><b>${esc(p.manifest.name)}</b> <small class="mut">${esc(p.manifest.version || '')} · ${esc(p.manifest.author || '')}</small><br><small class="mut">${esc(p.manifest.description || '')}</small>${p.error ? `<br><small class="danger-t">${esc(p.error)}</small>` : ''}</span>
+        <span class="row"><label class="chk"><input type="checkbox" data-plugon="${esc(p.manifest.id)}" ${p.enabled ? 'checked' : ''}> ${t('Aan')}</label><button type="button" class="danger-t" data-delplug="${esc(p.manifest.id)}">${t('Verwijderen')}</button></span></li>`).join('') : `<li class="mut">${t('Nog geen plugins.')}</li>`}</ul>
+      <button type="button" id="addplug">${t('Plugin installeren (.hpplugin)…')}</button>
       <p><button type="button" class="ghost" id="reset">${t('Standaardinstellingen herstellen')}</button></p>
     </div>`,
     onOpen: f => {
+      f.addEventListener('change', async e => {
+        const id = e.target.dataset.plugon; if (!id) return;
+        const off = new Set(S.pluginsOff || []); e.target.checked ? off.delete(id) : off.add(id);
+        setSettings({ pluginsOff: [...off] }); await reloadApp();
+      });
       f.addEventListener('click', async e => {
         const b = e.target.closest('button[type=button]'); if (!b) return;
         if (b.dataset.delpack && await confirmBox(t('Modelpakket verwijderen?'), t('Projecten waarin je deze modellen al gebruikt houden hun eigen kopie.'))) {
@@ -57,6 +68,11 @@ export async function openSettings() {
             toast(t('{n} modellen toegevoegd uit {p}', { n: Object.keys(pack.models).length, p: pack.name }) + (failed.length ? ' · ' + t('{n} overgeslagen', { n: failed.length }) : ''));
           } catch (err) { toast(t('Importeren mislukt') + ': ' + t(err.message)); }
         }
+        if (b.id === 'addplug') {
+          const file = await pickFile(t('Plugin'), ['hpplugin', 'zip']); if (!file) return;
+          try { const m = await installPlugin(file.bytes); toast(t('{n} geïnstalleerd', { n: m.name })); await reloadApp(); } catch (err) { toast(t('Installeren mislukt') + ': ' + t(err.message)); }
+        }
+        if (b.dataset.delplug && await confirmBox(t('Plugin verwijderen?'), t('De plugin wordt verwijderd. Je projecten blijven bewaard.'))) { await removePlugin(b.dataset.delplug); await reloadApp(); }
         if (b.id === 'reset') {
           for (const [k, val] of Object.entries(DEFAULTS)) { const el = f.elements[k]; if (!el) continue; el.type === 'checkbox' ? (el.checked = val) : (el.value = val); }
         }
@@ -67,6 +83,9 @@ export async function openSettings() {
   const n = k => (isFinite(+v[k]) && v[k] !== '' ? +v[k] : S[k]);
   setSettings({ lang: v.lang, theme: v.theme, quality: v.quality, grid: n('grid'), wallH: n('wallH'), wallTh: n('wallTh'), snap: v.snap, labels: v.labels, speed: n('speed'), sens: n('sens'), eye: n('eye') });
 }
+
+// Plugins are loaded once at start-up, so changes need a reload (the open project is saved first).
+async function reloadApp() { try { await window.__editor?.save(); } catch { /* nothing open */ } location.reload(); }
 
 export function showShortcuts() {
   const rows = [

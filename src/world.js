@@ -5,6 +5,7 @@ import { t } from './i18n.js';
 
 const wallM = M(0xf3f0e8), capM = M(0x2a2a2a), doorM = M(0x8a7a66), frameM = M(0xf7f7f5), leafM = M(0xece6da), sillM = M(0xd9d6cf);
 const handleM = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.3 });
+Object.assign(wallM, { name: 'wall' }); Object.assign(capM, { name: 'wallcap' }); Object.assign(doorM, { name: 'threshold' }); Object.assign(frameM, { name: 'frame' }); Object.assign(leafM, { name: 'doorleaf' }); Object.assign(sillM, { name: 'sill' });
 const wallMats = [wallM, wallM, capM, wallM, wallM, wallM];
 
 // Wall kinds: wall | window | door | opening | glassdoor.
@@ -91,7 +92,7 @@ export function roomMesh(r) {
   const s = new THREE.Shape(r.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ShapeGeometry(s);
   geo.rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, M(r.color));
+  const m = new THREE.Mesh(geo, Object.assign(M(r.color), { name: 'floor' }));
   m.userData.rid = r.id;
   return m;
 }

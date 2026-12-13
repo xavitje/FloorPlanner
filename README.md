@@ -15,6 +15,7 @@ Draait op Windows 10/11 en macOS; de app gebruikt de webview van het systeem, du
 - **Eigen 3D-modellen** (`.glb`, `.gltf`, `.obj`) en **modelpakketten** (`.zip`, optioneel met `pack.json`) die in al je projecten beschikbaar zijn.
 - **Rondlopen**: first-person met WASD en muis, botsing met muren, deuren open/dicht met E.
 - **Meten**, **dag/avond/nacht** (lampen gaan 's nachts aan), **rondleiding**, **schermafbeelding**.
+- **Plugins**: uitbreidingen als `.hpplugin`-bestand (Instellingen → Plugins). Meegeleverd: **Realistisch** — echte textures voor muren, vloeren en meubels (per kamer en per meubel te kiezen) en belichting met reflecties. Zelf maken: zie [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Exporteren**: PDF (instelbaar), 3D-model `.glb`, afbeelding `.png`, projectbestand.
 
 ### pack.json (optioneel in een modelpakket)
@@ -44,6 +45,7 @@ Eenmalig installeren: [Node.js LTS](https://nodejs.org), [Rust](https://rustup.r
 npm install
 npm run tauri dev      # app starten om te ontwikkelen (herlaadt bij wijzigingen)
 npm test               # controleert alle meubels
+npm run plugins        # pakt plugins/* in tot dist-plugins/*.hpplugin
 npm run tauri build    # installer maken: src-tauri/target/release/bundle/
 ```
 
@@ -52,7 +54,7 @@ npm run tauri build    # installer maken: src-tauri/target/release/bundle/
 | Workflow | Wanneer | Wat |
 |---|---|---|
 | `ci.yml` | elke push naar `main` en elke pull request | test alle meubels en bouwt de app |
-| `release.yml` | bij een tag `v*`, of met de hand | bouwt Windows + Mac en maakt een concept-release |
+| `release.yml` | bij een tag `v*`, of met de hand | bouwt Windows + Mac en de plugins, en maakt een concept-release |
 
 ## Waar staan mijn projecten
 

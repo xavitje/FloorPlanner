@@ -1,11 +1,12 @@
 {
   "name": "huisplanner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
-    "test": "node tests/catalog.test.mjs"
+    "test": "node tests/catalog.test.mjs",
+    "plugins": "node scripts/build-plugins.mjs"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.3.1",

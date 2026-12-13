@@ -9,14 +9,15 @@ async function tauri() {
     dlg = await import('@tauri-apps/plugin-dialog');
     await fs.mkdir('projects', { baseDir: fs.BaseDirectory.AppData, recursive: true });
     await fs.mkdir('library', { baseDir: fs.BaseDirectory.AppData, recursive: true });
+    await fs.mkdir('plugins', { baseDir: fs.BaseDirectory.AppData, recursive: true });
   }
   return { fs, dlg, base: { baseDir: fs.BaseDirectory.AppData } };
 }
 
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('huisplanner', 2);
-    r.onupgradeneeded = () => { for (const n of ['projects', 'library']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
+    const r = indexedDB.open('huisplanner', 3);
+    r.onupgradeneeded = () => { for (const n of ['projects', 'library', 'plugins']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
@@ -59,6 +60,25 @@ export const deleteProject = id => del('projects', id);
 export const listPacks = () => listAll('library');
 export const savePack = p => put('library', p);
 export const deletePack = id => del('library', id);
+
+// Plugins are kept as the original .hpplugin bytes.
+export async function listPluginFiles() {
+  if (!isTauri) return (await tx('readonly', s => s.getAll(), 'plugins')) || [];
+  const { fs, base } = await tauri();
+  const out = [];
+  for (const e of await fs.readDir('plugins', base)) if (e.name.endsWith('.hpplugin')) out.push({ id: e.name.slice(0, -9), bytes: await fs.readFile('plugins/' + e.name, base) });
+  return out;
+}
+export async function savePluginFile(id, bytes) {
+  if (!isTauri) return tx('readwrite', s => s.put({ id, bytes }), 'plugins');
+  const { fs, base } = await tauri();
+  await fs.writeFile(`plugins/${id}.hpplugin`, bytes, base);
+}
+export async function deletePluginFile(id) {
+  if (!isTauri) return tx('readwrite', s => s.delete(id), 'plugins');
+  const { fs, base } = await tauri();
+  await fs.remove(`plugins/${id}.hpplugin`, base);
+}
 
 // Ask the user for a file. Returns {name, bytes} or null.
 export async function pickFile(label, exts) {

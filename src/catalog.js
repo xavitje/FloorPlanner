@@ -15,6 +15,8 @@ export const mirror=new THREE.MeshStandardMaterial({color:0xc9d6df,metalness:0.2
 export const screen=new THREE.MeshStandardMaterial({color:0x0d1118,emissive:0x2a5d8f,emissiveIntensity:0.55,roughness:0.3});
 export const glow=new THREE.MeshStandardMaterial({color:0xfff4d6,emissive:0xffd9a0,emissiveIntensity:0.9});
 export const leaf=M(0x3f7d3a),leaf2=M(0x5c9a4c);
+for(const [k,m] of Object.entries({wood,oak,dark,grey,cream,metal,mirror,screen,glow,leaf,leaf2}))m.name=k; // names let plugins recognise materials
+white.name='white';glassM.name='glass';
 export const deco=[0xc4826a,0x5d7a8c,0xe0b84a,0x8c6a5d,0x6f8f5f,0xd9d2c5,0x3e4a5c,0xb33b3b].map(M);
 export const legs=(p,i,y2,r,mat)=>{for(const a of[-1,1])for(const e of[-1,1])p.cy(a*(p.x-i),e*(p.z-i),r,0,y2,mat);};
 export const groove=(p,a,y1,y2)=>p.b(a-0.004,p.z,a+0.004,p.z+0.004,y1,y2,dark);
@@ -215,7 +217,7 @@ export function bed(p,n){
   b(-x-0.01,z-0.5,x+0.01,z-0.2,0.56,0.58,deco[6]);
 }
 
-export const stone=M(0x8f8f8f);
+export const stone=M(0x8f8f8f);stone.name='stone';
 export function counter(p,kind){
   const {b,cy,x,z,h,m}=p;
   b(-x+0.02,-z,x-0.02,z-0.06,0,0.1,dark);b(-x,-z,x,z-0.02,0.1,h-0.04,m);b(-x,-z,x,z,h-0.04,h,stone);
@@ -246,7 +248,7 @@ Object.assign(CAT,{
 });
 // Build an item. dims (optional) overrides w/d/h for resizable items.
 export function build(t,col,dims){
-  const it=CAT[t],g=new THREE.Group(),m=M(col||it.c);
+  const it=CAT[t],g=new THREE.Group(),m=M(col||it.c);m.name='main';
   const w=dims?.w||it.w,d=dims?.d||it.d,h=dims?.h||it.h;
   const p={g,m,x:w/2,z:d/2,h,
     b:(x1,z1,x2,z2,y1,y2,mat=m)=>box(x1,z1,x2,z2,y1,y2,mat,g),

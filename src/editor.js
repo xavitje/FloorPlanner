@@ -12,6 +12,7 @@ import { Walker } from './fp.js';
 import { S, setSettings, onSettings, applyTheme } from './settings.js';
 import { openSettings, showShortcuts, showAbout } from './settings-ui.js';
 import { t } from './i18n.js';
+import { runHooks, optionFields, fieldsHtml, readField, setOpt, hasProjectOptions, plugins } from './plugins.js';
 import { $, uid, esc, modal, confirmBox, toast, polyArea, polyCentroid, inPoly, fmtM, fmtM2, num } from './util.js';
 
 const SW = ['#efe9df', '#d9d2c5', '#c8a77a', '#9a7550', '#2a2a2a', '#7d8287', '#9fb3c8', '#5d7a8c', '#3e4a5c', '#6d7b6a', '#6f8f5f', '#c4826a', '#e0b84a', '#b33b3b'];
@@ -27,7 +28,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     <header class="top">
       <div class="menubar">
         <button id="back" class="ghost" title="${t('Terug naar projecten')}">← ${t('Projecten')}</button>
-        <nav class="menus" id="menus">${[['file', t('Bestand')], ['edit', t('Bewerken')], ['view', t('Beeld')], ['insert', t('Invoegen')], ['help', t('Help')]].map(([k, n]) => `<button data-menu="${k}">${n}</button>`).join('')}</nav>
+        <nav class="menus" id="menus">${[['file', t('Bestand')], ['edit', t('Bewerken')], ['view', t('Beeld')], ['insert', t('Invoegen')], ['plug', t('Plugins')], ['help', t('Help')]].map(([k, n]) => `<button data-menu="${k}">${n}</button>`).join('')}</nav>
         <input id="pname" aria-label="${t('Projectnaam')}" value="${esc(P.name)}">
         <span class="sp"></span>
         <div class="quick" id="quick">
@@ -94,7 +95,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   function shadows(g) { if (q === 'high') g.traverse(o => { if (o.isMesh && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } }); }
   function rebuildWalls() {
     clear(gWalls);
-    for (const w of P.walls) gWalls.add(wallMesh(w, P.wallH));
+    for (const w of P.walls) { const g = wallMesh(w, P.wallH); runHooks('wall', g, w, P); gWalls.add(g); }
     const w = P.walls.find(w => w.id === selWall);
     if (w) {
       const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.02, w.th + 0.06), new THREE.MeshBasicMaterial({ color: 0xff7a00 }));
@@ -110,13 +111,14 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       const m = roomMesh(r);
       if (r.id === selRoom) m.material.color.lerp(new THREE.Color(0xff7a00), 0.35);
       m.receiveShadow = q === 'high';
+      runHooks('room', m, r, P);
       gRooms.add(m);
       if (r.name && S.labels) gRooms.add(roomLabel(r, false));
     }
   }
   function rebuildItems() {
     clear(gItems); itemObjs.clear();
-    for (const it of P.items) { const g = itemMesh(it, P.models, modelCache); if (g) { gItems.add(g); itemObjs.set(it.id, g); } }
+    for (const it of P.items) { const g = itemMesh(it, P.models, modelCache); if (g) { runHooks('item', g, it, P); gItems.add(g); itemObjs.set(it.id, g); } }
     shadows(gItems); showMark(); applyLight();
   }
   function rebuildUnder() { clear(gUnder); if (P.underlay?.show) gUnder.add(underlayMesh(P.underlay)); }
@@ -432,6 +434,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     panel.innerHTML = `<b>${esc(it.label || itemName(it, P.models))}</b>
       ${base ? `<div class="sw">${SW.map(c => `<button data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}<input type="color" id="col" value="${col}" title="${t('Eigen kleur')}"></div>` : ''}
       ${sizable ? `<div class="dims">${['w', 'd', 'h'].map((k, i) => `<label>${[t('Breed'), t('Diep'), t('Hoog')][i]}<input type="number" min="5" step="1" data-k="${k}" value="${Math.round(s[k] * 100)}"> cm</label>`).join('')}</div>` : `<small class="mut">${Math.round(s.w * 100)} × ${Math.round(s.d * 100)} × ${Math.round(s.h * 100)} cm</small>`}
+      ${fieldsHtml(optionFields('item', it, P), esc)}
       <label class="elev">${t('Hoogte boven vloer')} <input type="number" id="elev" min="0" max="300" step="1" value="${Math.round((it.y || 0) * 100)}"> cm</label>
       <label class="chk"><input type="checkbox" id="lock" ${it.lock ? 'checked' : ''}> ${t('Vastzetten')}</label>
       <div class="row"><button data-a="r90">${t('Draai')} 90°</button><button data-a="r15">${t('Draai')} 15°</button><button data-a="dup">${t('Kopie')}</button><button data-a="del" class="danger-t">${t('Verwijder')}</button></div>`;
@@ -451,6 +454,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   });
   panel.addEventListener('change', e => {
     const it = P.items.find(i => i.id === sel); if (!it) return;
+    if (e.target.dataset.popt) { const [pid, key, v] = readField(e.target); setOpt(it, pid, key, v); changed('items'); return; }
     if (e.target.id === 'col') changed('items');
     if (e.target.id === 'lock') { it.lock = e.target.checked; changed('none'); }
     if (e.target.id === 'elev') { const v = Math.max(0, +e.target.value || 0) / 100; it.y = v || undefined; changed('items'); }
@@ -515,6 +519,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         P.items.push(ld.it);
         const g = itemMesh(ld.it, P.models, modelCache);
         if (!g) { P.items.pop(); ld.it = null; return; }
+        runHooks('item', g, ld.it, P);
         shadows(g); gItems.add(g); itemObjs.set(ld.it.id, g);
       }
       const g = itemObjs.get(ld.it.id), x = s(p[0]), z = s(p[1]);
@@ -603,6 +608,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       const r = P.rooms.find(r => r.id === selRoom);
       side.innerHTML = `${r ? `<h3>${t('Gekozen kamer')}</h3>
           <label class="fld">${t('Naam')} <input id="rname" value="${esc(r.name)}"></label>
+          ${fieldsHtml(optionFields('room', r, P), esc)}
           <div class="sw">${ROOMC.map(c => `<button data-rc="${c}" style="background:${c}"></button>`).join('')}<input type="color" id="rcol" value="${r.color}"></div>
           <p>${fmtM2(polyArea(r.pts))}</p>
           <button id="delr" class="danger-t wide">${t('Kamer verwijderen')}</button>` : `<p class="mut">${t('Klik de hoeken van een nieuwe kamer, of klik in een kamer om hem te bewerken.')}</p>`}
@@ -631,6 +637,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   });
   side.addEventListener('change', e => {
     const tg = e.target, w = P.walls.find(w => w.id === selWall), r = P.rooms.find(r => r.id === selRoom), v = +tg.value;
+    if (tg.dataset.popt && r) { const [pid, key, val] = readField(tg); setOpt(r, pid, key, val); changed('rooms'); return; }
     if (tg.id === 'fcat') { sideState.cat = tg.value; renderSide(); }
     if (tg.id === 'fsort') { sideState.sort = tg.value; renderSide(); }
     if (tg.id === 'th') wallTh = Math.max(0.02, v / 100);
@@ -841,6 +848,12 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('3D-model…'), '', () => { setMode('meubels'); importModelFile(); }],
         [t('Modelpakket (.zip)…'), '', importPackFile],
       ],
+      plug: [
+        ...plugins.filter(p => p.enabled && !p.error).map(p => p.manifest.name),
+        [t('Plugin-instellingen voor dit project…'), '', projectOptions, !hasProjectOptions()],
+        '-',
+        [t('Plugins beheren…'), '', () => openSettings(rerender)],
+      ],
       help: [
         [t('Sneltoetsen'), '?', showShortcuts],
         [t('Instellingen'), '', () => openSettings(rerender)],
@@ -871,6 +884,18 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   $('#menus', root).addEventListener('mouseover', e => { const b = e.target.closest('button'); if (b && openMenu && openMenu.dataset.k !== b.dataset.menu) showMenu(b); });
   const outside = e => { if (openMenu && !openMenu.contains(e.target) && !e.target.closest('#menus')) closeMenu(); };
   document.addEventListener('mousedown', outside);
+
+  // ---------- plugin options for the whole project ----------
+  function sceneHooks() { runHooks('scene', { scene, renderer, camera: persp }, null, P); }
+  async function projectOptions() {
+    const list = optionFields('project', P, P);
+    const names = Object.fromEntries(plugins.map(p => [p.manifest.id, p.manifest.name]));
+    const body = [...new Set(list.map(f => f.pid))].map(pid => `<h3>${esc(names[pid] || pid)}</h3>${fieldsHtml(list.filter(f => f.pid === pid), esc)}`).join('');
+    const v = await modal({ title: t('Plugin-instellingen'), ok: t('Toepassen'), body: `<div class="popts">${body || `<p class="mut">${t('Geen instellingen.')}</p>`}</div>` });
+    if (!v) return;
+    for (const [name, val] of Object.entries(v)) { const [pid, key] = name.split(':'); if (key) setOpt(P, pid, key, val); }
+    sceneHooks(); changed('all');
+  }
 
   // ---------- quick settings ----------
   function quick(k) {
@@ -950,7 +975,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     for (const [id, md] of Object.entries(P.models)) { try { modelCache[id] = await loadModel(md); } catch (e) { console.warn('Model laden mislukt', md.name, e); } }
     try { await loadPacks(); } catch (e) { console.warn(e); }
     await document.fonts.ready;
-    rebuildAll(); applyTheme(); applyLight(); updQuick(); updUndo();
+    sceneHooks(); rebuildAll(); applyTheme(); applyLight(); updQuick(); updUndo();
     fit(); setView('3d'); setMode(startMode || 'meubels');
     if (startMode === 'plattegrond' && !P.underlay) loadPlan();
     if (startMode && startMode !== 'meubels') setView('top');

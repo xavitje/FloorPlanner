@@ -13,6 +13,7 @@ export const DEFAULTS = {
   sens: 1,              // mouse sensitivity while walking
   eye: 165,             // eye height (cm)
   light: 'day',         // day | evening | night
+  pluginsOff: [],       // ids of installed plugins that are switched off
 };
 export const S = { ...DEFAULTS };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* corrupt settings: use defaults */ }

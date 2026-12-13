@@ -6,6 +6,9 @@ import './catalog-more.js';
 import { openHome } from './home.js';
 import { openEditor } from './editor.js';
 import { applyTheme, onSettings } from './settings.js';
+import { loadPlugins, plugins } from './plugins.js';
+import { toast } from './util.js';
+import { t } from './i18n.js';
 
 const root = document.getElementById('app');
 let screen = 'home';
@@ -16,4 +19,8 @@ function open(p, startMode) {
   window.__editor = openEditor(root, p, { onBack: () => home(), onNew: () => home({ startNew: true }), startMode, rerender: (P, m) => open(P, m) });
 }
 onSettings(p => { if (screen === 'home' && 'lang' in p) home(); });
-home();
+(async () => {
+  await loadPlugins();
+  for (const p of plugins) if (p.error) toast(t('Plugin {n} kon niet laden', { n: p.manifest.name }) + ': ' + p.error);
+  home();
+})();
