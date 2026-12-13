@@ -23,6 +23,8 @@ const KINDS = () => [['wall', t('Muur')], ['window', t('Raam')], ['door', t('Deu
 const fname = P => P.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'huisplan';
 
 export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
+  // variants: alternative furniture layouts; P.items is the current one, the others keep their own items
+  if (!P.variants?.length) { P.variants = [{ id: uid(), name: t('Indeling') + ' A', items: null }]; P.cur = P.variants[0].id; }
   const MODES = [['meubels', t('Inrichten')], ['muren', t('Muren, ramen & deuren')], ['kamers', t('Kamers')], ['plattegrond', t('Plattegrond')], ['meten', t('Meten')]];
   root.innerHTML = `
   <div class="ed">
@@ -44,6 +46,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       <div class="toolbar">
         <nav class="tabs" id="modes">${MODES.map(([k, n]) => `<button data-m="${k}">${n}</button>`).join('')}</nav>
         <span class="sp"></span>
+        <select id="variant" title="${t('Variant (andere indeling)')}" aria-label="${t('Variant')}"></select>
         <button id="undo" class="ghost" title="${t('Ongedaan maken')} (Ctrl+Z)">↶ ${t('Ongedaan')}</button>
         <button id="redo" class="ghost" title="${t('Opnieuw')} (Ctrl+Y)">↷ ${t('Opnieuw')}</button>
         <div class="seg"><button id="v3d" title="1">3D</button><button id="vtop" title="2">${t('Bovenaf')}</button><button id="vwalk" title="3">${t('Rondlopen')}</button></div>
@@ -93,7 +96,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   let wallKind = P.walls.length ? 'select' : 'wall', wallTh = S.wallTh / 100, lowWalls = false;
   const itemObjs = new Map(), modelCache = {}, measures = [];
   let packs = [];
-  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH });
+  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH, variants: P.variants, cur: P.cur });
   let hist = [snap0()], hi = 0;
 
   // ---------- rebuild ----------
@@ -240,7 +243,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   function restore(s) {
     Object.assign(P, JSON.parse(s));
     sel = selWall = selRoom = null; panel.hidden = true;
-    rebuildAll(); renderSide(); updUndo(); scheduleSave();
+    rebuildAll(); renderSide(); updUndo(); updVariants(); scheduleSave();
   }
   const undo = () => { if (hi > 0) restore(hist[--hi]); };
   const redo = () => { if (hi < hist.length - 1) restore(hist[++hi]); };
@@ -288,7 +291,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     const b = $('#walkstart', root);
     b.textContent = t('Klik om te beginnen met rondlopen');
     b.hidden = false;
-    $('#walkui .whelp', root).textContent = t('WASD of pijltjes = lopen · muis = kijken · Shift = rennen · E of klik = deur open/dicht · Esc = stoppen');
+    walkMeas = false; $('#walkui .whelp', root).textContent = t('WASD of pijltjes = lopen · muis = kijken · Shift = rennen · E of klik = deur open/dicht · M = meten · Esc = stoppen');
   }
   $('#walkstart', root).onclick = () => {
     $('#walkstart', root).hidden = true; $('#walkui', root).hidden = false;
@@ -301,7 +304,14 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     const w = h && P.walls.find(w => w.id === h.object.userData.wid && w.kind === 'door');
     if (w) { w.open = (w.open ?? 70) > 20 ? 0 : 70; changed('walls'); }
   }
-  renderer.domElement.addEventListener('mousedown', () => { if (walker.active) toggleDoor(); });
+  renderer.domElement.addEventListener('mousedown', () => {
+    if (!walker.active) return;
+    if (walkMeas) { ray.setFromCamera(new THREE.Vector2(0, 0), fpCam); measureClick(); } else toggleDoor();
+  });
+  function toggleWalkMeasure() {
+    walkMeas = !walkMeas; measA3 = null; clear(gHelp);
+    $('#walkui .whelp', root).textContent = walkMeas ? t('Meten: richt het bolletje en klik op twee punten · M = klaar met meten') : t('WASD of pijltjes = lopen · muis = kijken · Shift = rennen · E of klik = deur open/dicht · M = meten · Esc = stoppen');
+  }
 
   // Render a still (thumbnails, PDF, screenshots).
   function shot(w, h, which = viewMode, fmt = 'png', qual) {
@@ -393,6 +403,38 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     gMeas.add(g); measures.push(L);
   }
 
+  // 3D measuring: point on furniture, a wall or the floor; in walk mode at the crosshair
+  let measA3 = null, walkMeas = false;
+  const measHit = () => {
+    const h = ray.intersectObjects([gItems, gWalls, gRooms], true).find(i => i.object !== mark && !i.object.userData.label && i.object.visible);
+    return h ? h.point.clone() : ray.ray.intersectPlane(floor, hit) ? hit.clone() : null;
+  };
+  function line3d(a, b, g) {
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false }));
+    l.renderOrder = 9; g.add(l);
+    for (const p of [a, b]) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7a00, depthTest: false })); d.position.copy(p); d.renderOrder = 9; g.add(d); }
+  }
+  function addMeasure3(a, b) {
+    const g = new THREE.Group(), L = a.distanceTo(b);
+    line3d(a, b, g);
+    const s = textSprite(fmtM(L)); s.position.copy(a).add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.15, 0)); g.add(s);
+    gMeas.add(g); measures.push(L);
+  }
+  function measureClick() { // returns true when it measured something
+    const q = measHit(); if (!q) return false;
+    if (!measA3) { measA3 = q; return true; }
+    addMeasure3(measA3, q); measA3 = null; clear(gHelp); renderSide();
+    if (walkMeas) $('#walkui .whelp', root).textContent = `${fmtM(measures[measures.length - 1])} ✓ · ${t('klik voor een nieuwe meting · M = klaar')}`;
+    return true;
+  }
+  function measurePreview(e) {
+    const q = measA3 && measHit();
+    clear(gHelp);
+    if (!q) return '';
+    line3d(measA3, q, gHelp);
+    return fmtM(measA3.distanceTo(q));
+  }
+
   // ---------- walls ----------
   function addSegment(a, b) {
     if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05) return;
@@ -442,6 +484,8 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     } else if (mode === 'plattegrond' && calib) {
       calib.push(p);
       if (calib.length === 2) finishCalib();
+    } else if (mode === 'meten' && viewMode === '3d') {
+      measureClick();
     } else if (mode === 'meten') {
       const q2 = snapPt(p, measA, e.shiftKey);
       if (!measA) measA = q2; else { addMeasure(measA, q2); measA = null; helpLine([]); renderSide(); }
@@ -458,6 +502,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       return;
     }
     if (!p) return;
+    if (mode === 'meten' && viewMode === '3d') { showMeasure(e, measurePreview()); return; }
     const from = mode === 'muren' ? chain : mode === 'meten' ? measA : null;
     if (from) { const q2 = snapPt(p, from, e.shiftKey); helpLine([from, q2]); showMeasure(e, fmtM(Math.hypot(q2[0] - from[0], q2[1] - from[1]))); }
     else if (mode === 'kamers' && roomPts.length) { const q2 = snapPt(p, roomPts[roomPts.length - 1], e.shiftKey); helpLine([...roomPts, q2], roomPts.length > 1); showMeasure(e, roomPts.length > 1 ? fmtM2(polyArea([...roomPts, q2])) : fmtM(Math.hypot(q2[0] - roomPts[0][0], q2[1] - roomPts[0][1]))); }
@@ -477,7 +522,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   el.addEventListener('dblclick', () => { if (mode === 'muren') stopDrawing(); if (mode === 'kamers') finishRoom(); });
   el.addEventListener('contextmenu', e => { if (chain || roomPts.length || measA) { e.preventDefault(); stopDrawing(); } });
 
-  function stopDrawing() { chain = null; roomPts = []; calib = null; measA = null; helpLine([]); measure.hidden = true; }
+  function stopDrawing() { chain = null; roomPts = []; calib = null; measA = null; measA3 = null; helpLine([]); measure.hidden = true; }
   function finishRoom() {
     const pts = roomPts.filter((q2, i) => !i || Math.hypot(q2[0] - roomPts[i - 1][0], q2[1] - roomPts[i - 1][1]) > 0.01);
     stopDrawing();
@@ -611,7 +656,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   // ---------- side panel per mode ----------
   function setMode(m) {
     stopDrawing(); mode = m; selWall = null; selRoom = null; select(null);
-    if (m !== 'meubels' && viewMode !== 'top') setView('top');
+    if (m !== 'meubels' && m !== 'meten' && viewMode !== 'top') setView('top'); // measuring also works in 3D
     root.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
     rebuildWalls(); rebuildRooms(); renderSide();
   }
@@ -620,7 +665,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     muren: wallKind === 'select' ? t('Klik een muur, raam of deur om hem te bewerken. Kies hiernaast Muur, Raam of Deur om te tekenen.') : t('Klik om te beginnen, klik voor elk volgend punt. Dubbelklik of Esc = stoppen. Shift = vrije hoek. Ramen en deuren teken je over een bestaande muur heen.'),
     kamers: t('Klik de hoeken van een kamer. Klik op het eerste punt of dubbelklik om te sluiten. Klik in een kamer om hem te kiezen (Alt + klik = nieuwe kamer erin).'),
     plattegrond: t('Laad een plattegrond en zet de schaal goed. Teken daarna de muren erover in de modus Muren.'),
-    meten: t('Klik twee punten om een afstand te meten. Esc = stoppen.'),
+    meten: t('Klik twee punten om een afstand te meten, in 3D ook op meubels en muren (hoogte telt mee). Bovenaf meet je over de vloer. Esc = stoppen.'),
   });
   const sideState = { q: '', cat: 'all', sort: 'cat' };
   function catalogEntries() {
@@ -811,6 +856,27 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   }
 
   // ---------- export ----------
+  function sceneForExport() {
+    const g = new THREE.Group(), walls = gWalls.clone(); walls.scale.y = 1; // "low walls" is only a view setting
+    g.add(walls, gRooms.clone(), gItems.clone());
+    g.traverse(o => { if (o === mark || o.isLine || o.isSprite || o.userData.label) o.visible = false; o.userData = {}; }); // userData would end up in the file as extras (megabytes)
+    return g;
+  }
+  // one .html file with the 3D model and a small viewer inside; opens in any browser, no app needed
+  async function shareHtml(n) {
+    toast(t('Deelbestand wordt gemaakt…'));
+    const { js, css } = await import('virtual:viewer'), g = sceneForExport();
+    g.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && !m.transparent) m[k].userData.mimeType = 'image/jpeg'; }); // jpeg keeps the file small
+    let bin;
+    try { bin = await exportGLB(g, { maxTextureSize: 512 }); } // 512 px textures keep the file small enough to send
+    catch (e) { return toast(t('Exporteren mislukt') + ': ' + e.message); }
+    let b64 = ''; for (let i = 0; i < bin.length; i += 0x8000) b64 += String.fromCharCode.apply(null, bin.subarray(i, i + 0x8000));
+    const big = P.rooms.reduce((a, r) => (!a || polyArea(r.pts) > polyArea(a.pts) ? r : a), null); // walking starts in the largest room, like in the app
+    const data = JSON.stringify({ name: P.name, lang: S.lang === 'en' ? 'en' : 'nl', start: big ? polyCentroid(big.pts) : null, glb: btoa(b64) });
+    const html = `<!DOCTYPE html><html lang="${S.lang === 'en' ? 'en' : 'nl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(P.name)}</title><style>${css}</style></head><body><script>window.HP=${data.replace(/</g, '\\u003c')}</script><script>${js.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+    const ok = await saveFile(n + ' (3D).html', new TextEncoder().encode(html), t('Webpagina'), 'html');
+    if (ok) toast(t('Deelbestand opgeslagen') + ` (${(html.length / 1e6).toFixed(1)} MB)`);
+  }
   async function exportMenu(kind) {
     if (!kind) {
       const v = await modal({
@@ -818,6 +884,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
           <label><input type="radio" name="k" value="pdf" checked><b>PDF</b><small>${t('Plattegrond met indeling, om te printen of te delen')}</small></label>
           <label><input type="radio" name="k" value="glb"><b>${t('3D-model (.glb)')}</b><small>${t('Voor Blender, SketchUp of andere 3D-programma\'s')}</small></label>
           <label><input type="radio" name="k" value="photo"><b>${t('Foto (mooie render)')}</b><small>${t('Met echte schaduwen en zachte hoeken, tot 4K')}</small></label>
+          <label><input type="radio" name="k" value="share"><b>${t('Delen als webpagina (.html)')}</b><small>${t('Eén bestand waarin iemand zonder de app kan rondkijken en rondlopen')}</small></label>
           <label><input type="radio" name="k" value="png"><b>${t('Afbeelding (.png)')}</b><small>${t('Wat je nu in beeld ziet')}</small></label>
           <label><input type="radio" name="k" value="proj"><b>${t('Projectbestand (.huisplan)')}</b><small>${t('Om te bewaren of op een andere computer te openen')}</small></label></div>`
       });
@@ -829,8 +896,8 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (kind === 'photo') return photoDialog();
     if (kind === 'png') return saveFile(n + '.png', dataUrlBytes(shot(view.clientWidth * 2, view.clientHeight * 2)), t('Afbeelding'), 'png').then(ok => ok && toast(t('Afbeelding opgeslagen')));
     if (kind === 'proj') return saveFile(n + '.huisplan', JSON.stringify(P), t('Huisplan-project'), 'huisplan').then(ok => ok && toast(t('Project opgeslagen')));
-    const g = new THREE.Group(); g.add(gWalls.clone(), gRooms.clone(), gItems.clone());
-    g.traverse(o => { if (o === mark || o.isLine || o.userData.label) o.visible = false; });
+    if (kind === 'share') return shareHtml(n);
+    const g = sceneForExport();
     try { await saveFile(n + '.glb', await exportGLB(g), t('3D-model'), 'glb') && toast(t('3D-model opgeslagen')); } catch (e) { toast(t('Exporteren mislukt') + ': ' + e.message); }
   }
   // Photo mode: a nicer still than the live view (shadows always on, ambient occlusion, optional depth of field)
@@ -866,6 +933,59 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     const ok = await modal({ title: t('Foto'), wide: true, ok: t('Opslaan'), body: `<img src="${url}" alt="${t('Foto')}" style="width:100%;border-radius:8px;display:block">` });
     if (ok) saveFile(fname(P) + ' foto.png', dataUrlBytes(url), t('Afbeelding'), 'png').then(r => r && toast(t('Foto opgeslagen')));
   }
+  // ---------- variants ----------
+  const curVar = () => P.variants.find(v => v.id === P.cur) || P.variants[0];
+  function updVariants() {
+    const many = P.variants.length > 1;
+    $('#variant', root).innerHTML = P.variants.map(v => `<option value="${v.id}" ${v.id === P.cur ? 'selected' : ''}>${esc(v.name)}</option>`).join('')
+      + `<option value="+new">+ ${t('Nieuwe variant')}</option>` + (many ? `<option value="+cmp">⇆ ${t('Vergelijken…')}</option>` : '')
+      + `<option value="+ren">✎ ${t('Hernoemen…')}</option>` + (many ? `<option value="+del">✕ ${t('Variant verwijderen…')}</option>` : '');
+  }
+  function useVariant(id) {
+    if (id === P.cur) return;
+    const a = curVar(), b = P.variants.find(v => v.id === id);
+    a.items = P.items; P.items = b.items || []; b.items = null; P.cur = id;
+    select(null); changed('items'); updVariants();
+  }
+  const askName = (title, value) => modal({ title, ok: t('Opslaan'), body: `<label class="fld">${t('Naam')} <input name="n" required maxlength="40" value="${esc(value)}"></label>` }).then(v => v?.n.trim());
+  async function newVariant() {
+    const n = await askName(t('Nieuwe variant'), t('Indeling') + ' ' + String.fromCharCode(65 + P.variants.length));
+    if (!n) return;
+    const v = { id: uid(), name: n, items: JSON.parse(JSON.stringify(P.items)) }; // starts as a copy of the current layout
+    P.variants.push(v); useVariant(v.id); toast(t('Variant gemaakt: pas de indeling aan, de andere blijft bewaard'));
+  }
+  async function renameVariant() { const n = await askName(t('Variant hernoemen'), curVar().name); if (n) { curVar().name = n; changed('none'); updVariants(); } }
+  async function deleteVariant() {
+    if (P.variants.length < 2 || !(await confirmBox(t('Variant verwijderen?'), `${curVar().name}: ${t('de meubels van deze indeling worden verwijderd. Je kunt dit ongedaan maken.')}`))) return;
+    const gone = curVar(), next = P.variants.find(v => v !== gone);
+    P.items = next.items || []; next.items = null; P.cur = next.id; P.variants = P.variants.filter(v => v !== gone);
+    select(null); changed('items'); updVariants();
+  }
+  // two layouts from the same viewpoint, with a slider to wipe between them
+  async function compareVariants() {
+    const others = P.variants.filter(v => v.id !== P.cur);
+    let other = others[0];
+    if (others.length > 1) {
+      const v = await modal({ title: t('Vergelijken met'), ok: t('Vergelijken'), body: `<label class="fld">${t('Variant')} <select name="o">${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></label>` });
+      if (!v) return; other = others.find(o => o.id === v.o);
+    }
+    const w = 1400, h = Math.round(w * view.clientHeight / view.clientWidth), wait = () => new Promise(r => setTimeout(r, 200)); // plugins swap in models asynchronously
+    const a = shot(w, h), mine = P.items;
+    P.items = other.items; rebuildItems(); await wait(); const b = shot(w, h);
+    P.items = mine; rebuildItems();
+    await modal({
+      title: `${curVar().name} ⇆ ${other.name}`, wide: true, ok: t('Sluiten'), cancel: null,
+      body: `<div class="cmp"><img src="${b}" alt="${esc(other.name)}"><div class="cmp-top"><img src="${a}" alt="${esc(curVar().name)}"></div>
+        <span class="cmp-l">${esc(curVar().name)}</span><span class="cmp-r">${esc(other.name)}</span></div>
+        <input type="range" class="cmp-range" min="0" max="100" value="50" aria-label="${t('Schuif om te vergelijken')}">`,
+      onOpen: f => { const r = f.querySelector('.cmp-range'), top = f.querySelector('.cmp-top'), u = () => { top.style.clipPath = `inset(0 ${100 - r.value}% 0 0)`; }; r.oninput = u; u(); }
+    });
+  }
+  $('#variant', root).onchange = e => {
+    const v = e.target.value; e.target.value = P.cur;
+    if (v === '+new') newVariant(); else if (v === '+cmp') compareVariants(); else if (v === '+ren') renameVariant(); else if (v === '+del') deleteVariant(); else useVariant(v);
+  };
+  updVariants();
   const dataUrlBytes = u => Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0));
   async function pdfDialog(n) {
     const o = await modal({
@@ -906,6 +1026,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('3D-model (.glb)'), '', () => exportMenu('glb')],
         [t('Foto (mooie render)…'), '', () => exportMenu('photo')],
         [t('Afbeelding (.png)'), '', () => exportMenu('png')],
+        [t('Delen als webpagina (.html)…'), '', () => exportMenu('share')],
         [t('Projectbestand (.huisplan)'), '', () => exportMenu('proj')],
       ],
       edit: [
@@ -916,6 +1037,9 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('Draaien 90°'), 'R', () => rotateSel(Math.PI / 2), !sel],
         [t('Verwijderen'), 'Del', removeSel, !anySel],
         [t('Niets selecteren'), 'Esc', () => { select(null); selectWall(null); selectRoom(null); }],
+        '-',
+        [t('Nieuwe variant (andere indeling)…'), '', newVariant],
+        [t('Varianten vergelijken…'), '', compareVariants, P.variants.length < 2],
         '-',
         [t('Alle meubels vastzetten'), '', () => { P.items.forEach(i => { i.lock = true; }); changed('none'); select(sel); }],
         [t('Alle meubels losmaken'), '', () => { P.items.forEach(i => { i.lock = false; }); changed('none'); select(sel); }],
@@ -1049,7 +1173,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   $('#exp', root).onclick = () => exportMenu();
 
   function key(e) {
-    if (walker.active) { if (e.code === 'KeyE') toggleDoor(); return; }
+    if (walker.active) { if (e.code === 'KeyE') toggleDoor(); else if (e.code === 'KeyM') toggleWalkMeasure(); return; }
     if (e.target.matches('input,select,textarea') || document.querySelector('.modal-bg')) return;
     const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (c && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -1091,6 +1215,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     renderer.setAnimationLoop(() => {
       const dt = clock.getDelta();
       if (viewMode === 'walk') walker.update(dt); else ctl().update();
+      if (walkMeas && measA3 && walker.active) { ray.setFromCamera(new THREE.Vector2(0, 0), fpCam); $('#walkui .whelp', root).textContent = `${t('Afstand')}: ${measurePreview() || '…'}`; }
       renderer.render(scene, cam);
     });
   })();

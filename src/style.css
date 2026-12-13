@@ -129,3 +129,10 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 #sunbar input[type=range]{width:160px}
 #sunbar #suntime{min-width:44px;font-variant-numeric:tabular-nums}
 #compass{display:inline-block;font-weight:700;transition:transform .15s}
+.cmp{position:relative;border-radius:8px;overflow:hidden;user-select:none}
+.cmp img{width:100%;display:block}
+.cmp-top{position:absolute;inset:0}
+.cmp-l,.cmp-r{position:absolute;top:10px;background:color-mix(in srgb,var(--card) 88%,transparent);padding:3px 10px;border-radius:6px;font-weight:600;font-size:13px}
+.cmp-l{left:10px}.cmp-r{right:10px}
+.cmp-range{width:100%;margin-top:10px}
+#variant{max-width:180px}

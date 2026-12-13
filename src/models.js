@@ -39,6 +39,6 @@ export async function loadModel(md) {
   return place(await parse(fromB64(md.data), md.ext), md);
 }
 
-export async function exportGLB(object) {
-  return new Uint8Array(await new GLTFExporter().parseAsync(object, { binary: true }));
+export async function exportGLB(object, opts = {}) {
+  return new Uint8Array(await new GLTFExporter().parseAsync(object, { binary: true, ...opts }));
 }
