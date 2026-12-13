@@ -115,3 +115,29 @@ export async function saveFile(name, data, label, ext) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   return true;
 }
+
+// Download a file from the web (model from a link). In the app this goes through Tauri's http plugin, so other sites' CORS rules don't block it.
+export async function download(url, maxBytes = 150e6) {
+  let u;
+  try { u = new URL(url.trim()); } catch { throw new Error('Geen geldige link'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Alleen http- of https-links');
+  const get = isTauri ? (await import('@tauri-apps/plugin-http')).fetch : fetch;
+  const r = await get(u.href, { method: 'GET' });
+  if (!r.ok) throw new Error(`Download mislukt (${r.status})`);
+  if (+r.headers.get('content-length') > maxBytes) throw new Error('Bestand te groot');
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.length > maxBytes) throw new Error('Bestand te groot');
+  const name = decodeURIComponent(u.pathname.split('/').pop() || 'model');
+  return { name, bytes, type: r.headers.get('content-type') || '' };
+}
+// What kind of model file is this? Looks at the content when the link has no clear extension.
+export function modelKind(name, bytes) {
+  const ext = name.split('.').pop().toLowerCase();
+  if (['glb', 'gltf', 'obj', 'zip'].includes(ext)) return ext;
+  const head = String.fromCharCode(...bytes.subarray(0, 4));
+  if (head === 'glTF') return 'glb';
+  if (head.startsWith('PK')) return 'zip';
+  if (head.trimStart().startsWith('{')) return 'gltf';
+  if (/^(#|v |o |mtllib|g )/m.test(new TextDecoder().decode(bytes.subarray(0, 2000)))) return 'obj';
+  return null;
+}

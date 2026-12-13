@@ -4,7 +4,7 @@ import { CAT, CATS, M } from './catalog.js';
 import { wallMesh, roomMesh, roomLabel, underlayMesh, itemMesh, itemSize, itemName, cutOpening, openingDefaults, OPEN_KINDS } from './world.js';
 import { importModel, loadModel, exportGLB } from './models.js';
 import { makePdf, bounds } from './pdf.js';
-import { saveProject, pickFile, saveFile, listPacks, savePack } from './store.js';
+import { saveProject, pickFile, saveFile, listPacks, savePack, download, modelKind } from './store.js';
 import { importPack } from './library.js';
 import { readPlan, pdfUnderlay, PLAN_EXT } from './plans.js';
 import { fillThumbs } from './thumbs.js';
@@ -690,6 +690,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
           <select id="fcat" aria-label="${t('Categorie')}"><option value="all">${t('Alle categorieën')}</option>${cats.map(([k, n]) => `<option value="${esc(k)}" ${cat === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
           <select id="fsort" aria-label="${t('Sorteren')}">${[['cat', t('Op categorie')], ['az', t('Naam A–Z')], ['za', t('Naam Z–A')], ['small', t('Klein → groot')], ['big', t('Groot → klein')]].map(([k, n]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <div class="two"><button id="imp">${t('3D-model…')}</button><button id="imppack">${t('Modelpakket…')}</button></div>
+          <button id="implink" class="ghost wide">${t('3D-model van een link…')}</button>
         </div>
         ${list.length ? groups.map(([c, l]) => `${c ? `<h3>${esc(c)}</h3>` : ''}<div class="cat">${l.map(card).join('')}</div>`).join('') : `<p class="mut">${t('Niets gevonden.')}</p>`}`;
       const objFns = {};
@@ -770,6 +771,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       return addItem(k);
     }
     if (b.id === 'imp') return importModelFile();
+    if (b.id === 'implink') return importModelLink();
     if (b.id === 'imppack') return importPackFile();
     if (b.dataset.kind) { wallKind = b.dataset.kind; stopDrawing(); if (wallKind !== 'select') selectWall(null); renderSide(); }
     if (b.dataset.wk) { const w = P.walls.find(w => w.id === selWall); Object.assign(w, { kind: b.dataset.wk, cap: b.dataset.wk === 'wall' && w.cap }); changed('walls'); renderSide(); }
@@ -836,23 +838,41 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   async function importModelFile() {
     const f = await pickFile(t('3D-model'), ['glb', 'gltf', 'obj']);
     if (!f) return;
+    try { await addModel(f.name, f.bytes); } catch (e) { console.error(e); toast(t('Importeren mislukt') + ': ' + t(e.message)); }
+  }
+  async function importModelLink() {
+    const v = await modal({
+      title: t('3D-model van een link'), ok: t('Importeren'), body: `
+        <label class="fld">${t('Link naar een .glb-, .gltf-, .obj- of .zip-bestand')} <input name="url" type="url" required placeholder="https://…/stoel.glb"></label>
+        <p class="muted">${t('Plak de downloadlink van het bestand zelf, niet van een productpagina. Webwinkels zoals IKEA bieden meestal geen downloadbaar model; sites als Sketchfab (Download), Poly Haven en Polycam wel.')}</p>`
+    });
+    if (!v?.url) return;
+    toast(t('Model wordt gedownload…'));
     try {
-      const { md, obj } = await importModel(f.name, f.bytes);
-      const id = uid(); P.models[id] = md; modelCache[id] = obj;
-      addItem('m:' + id); renderSide();
-      toast(t('{n} geïmporteerd', { n: md.name }) + ` (${Math.round(md.w * 100)}×${Math.round(md.d * 100)}×${Math.round(md.h * 100)} cm)`);
+      const f = await download(v.url), kind = modelKind(f.name, f.bytes);
+      if (!kind) throw new Error('Dit is geen 3D-model (.glb, .gltf, .obj of .zip)');
+      const name = /\.(glb|gltf|obj|zip)$/i.test(f.name) ? f.name : `${f.name || 'model'}.${kind}`;
+      if (kind === 'zip') return await addPack(name, f.bytes);
+      await addModel(name, f.bytes);
     } catch (e) { console.error(e); toast(t('Importeren mislukt') + ': ' + t(e.message)); }
+  }
+  async function addModel(name, bytes) {
+    const { md, obj } = await importModel(name, bytes);
+    const id = uid(); P.models[id] = md; modelCache[id] = obj;
+    addItem('m:' + id); renderSide();
+    toast(t('{n} geïmporteerd', { n: md.name }) + ` (${Math.round(md.w * 100)}×${Math.round(md.d * 100)}×${Math.round(md.h * 100)} cm)`);
+  }
+  async function addPack(name, bytes) {
+    toast(t('Pakket wordt ingelezen…'));
+    const { pack, failed } = await importPack(name, bytes);
+    await savePack(pack); await loadPacks();
+    sideState.cat = 'pack:' + pack.id; setMode('meubels');
+    toast(t('{n} modellen toegevoegd uit {p}', { n: Object.keys(pack.models).length, p: pack.name }) + (failed.length ? ' · ' + t('{n} overgeslagen', { n: failed.length }) : ''));
   }
   async function importPackFile() {
     const f = await pickFile(t('Modelpakket'), ['zip']);
     if (!f) return;
-    try {
-      toast(t('Pakket wordt ingelezen…'));
-      const { pack, failed } = await importPack(f.name, f.bytes);
-      await savePack(pack); await loadPacks();
-      sideState.cat = 'pack:' + pack.id; setMode('meubels');
-      toast(t('{n} modellen toegevoegd uit {p}', { n: Object.keys(pack.models).length, p: pack.name }) + (failed.length ? ' · ' + t('{n} overgeslagen', { n: failed.length }) : ''));
-    } catch (e) { console.error(e); toast(t('Importeren mislukt') + ': ' + t(e.message)); }
+    try { await addPack(f.name, f.bytes); } catch (e) { console.error(e); toast(t('Importeren mislukt') + ': ' + t(e.message)); }
   }
 
   // ---------- export ----------
@@ -1020,6 +1040,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         '-', t('Importeren'),
         [t('Plattegrond…'), '', () => { setMode('plattegrond'); loadPlan(); }],
         [t('3D-model…'), '', () => { setMode('meubels'); importModelFile(); }],
+        [t('3D-model van een link…'), '', () => { setMode('meubels'); importModelLink(); }],
         [t('Modelpakket (.zip)…'), '', importPackFile],
         '-', t('Exporteren'),
         [t('PDF…'), '', () => exportMenu('pdf')],
@@ -1071,6 +1092,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('Meting'), 'M', () => setMode('meten')],
         '-',
         [t('3D-model…'), '', () => { setMode('meubels'); importModelFile(); }],
+        [t('3D-model van een link…'), '', () => { setMode('meubels'); importModelLink(); }],
         [t('Modelpakket (.zip)…'), '', importPackFile],
       ],
       plug: [

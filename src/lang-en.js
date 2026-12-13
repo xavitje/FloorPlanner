@@ -1,5 +1,14 @@
 // English UI text. Key = Dutch source text.
 export const EN = {
+ "3D-model van een link": "3D model from a link",
+ "3D-model van een link…": "3D model from a link…",
+ "Link naar een .glb-, .gltf-, .obj- of .zip-bestand": "Link to a .glb, .gltf, .obj or .zip file",
+ "Plak de downloadlink van het bestand zelf, niet van een productpagina. Webwinkels zoals IKEA bieden meestal geen downloadbaar model; sites als Sketchfab (Download), Poly Haven en Polycam wel.": "Paste the download link of the file itself, not a product page. Shops like IKEA usually offer no downloadable model; sites like Sketchfab (Download), Poly Haven and Polycam do.",
+ "Model wordt gedownload…": "Downloading model…",
+ "Dit is geen 3D-model (.glb, .gltf, .obj of .zip)": "This is not a 3D model (.glb, .gltf, .obj or .zip)",
+ "Geen geldige link": "Not a valid link",
+ "Alleen http- of https-links": "Only http or https links",
+ "Bestand te groot": "File too large",
  "Deelbestand wordt gemaakt…": "Creating share file…",
  "Webpagina": "Web page",
  "Deelbestand opgeslagen": "Share file saved",
