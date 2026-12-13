@@ -207,7 +207,8 @@ export default function activate(api) {
   function fit(o, box, uniform) {
     o.updateMatrixWorld(true); B.setFromObject(o);
     const s = B.getSize(new THREE.Vector3()), t = box.getSize(new THREE.Vector3());
-    if (uniform) { const k = t.y / s.y; o.scale.multiplyScalar(k); } else o.scale.multiply(t.clone().divide(s));
+    if (uniform) o.scale.multiplyScalar(Math.min(t.y / s.y, 1.5 * t.x / s.x, 1.5 * t.z / s.z)); // never much wider than the plant it replaces
+    else o.scale.multiply(t.clone().divide(s));
     o.updateMatrixWorld(true); B.setFromObject(o);
     const c = box.getCenter(new THREE.Vector3());
     o.position.add(V3.set(c.x - (B.min.x + B.max.x) / 2, box.min.y - B.min.y, c.z - (B.min.z + B.max.z) / 2));
@@ -379,7 +380,8 @@ export default function activate(api) {
     const itemBox = new THREE.Box3(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
     for (const o of all) if (o.material?.name === 'screen') o.material = screenM;
     const deco = all.filter(o => o.material?.name === 'deco' && o.geometry.type === 'BoxGeometry');
-    if (/^Boekenkasten/.test(c.cat) && deco.length > 3) books(g, deco);
+    const bookParts = deco.filter(o => { const z = boxOf(o).getSize(V3); return z.x < 0.08 && z.y < 0.4; }); // storage boxes and frames stay
+    if (/^Boekenkasten/.test(c.cat) && bookParts.length > 3) books(g, bookParts);
     else if ((SOFT.has(c.cat) || BEDS.test(it.t)) && deco.length) pillows(g, deco, ctx);
     const whole = WHOLE[it.t];
     if (c.cat === 'Banken & fauteuils' && !whole && main?.userData.soft && Rounded) sofa(g, main);
@@ -394,12 +396,16 @@ export default function activate(api) {
     }
     // little plants on other furniture (leaf balls with a pot underneath)
     if (c.cat !== 'Planten') {
-      const leaves = all.filter(o => /^leaf/.test(o.material?.name));
-      if (leaves.length) {
-        const lb = leaves.reduce((b, o) => b.union(boxOf(o)), new THREE.Box3());
-        const pots = all.filter(o => !leaves.includes(o) && o.geometry.type === 'CylinderGeometry' && (() => { const b = boxOf(o), cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2; return cx > lb.min.x && cx < lb.max.x && cz > lb.min.z && cz < lb.max.z && b.max.y <= lb.min.y + 0.06; })());
+      const leaves = all.filter(o => /^leaf/.test(o.material?.name)), clusters = [];
+      for (const o of leaves) { // one plant per group of leaves that touch; a cabinet can hold several
+        const b = boxOf(o).expandByScalar(0.08), hit = clusters.find(cl => cl.box.intersectsBox(b));
+        if (hit) { hit.parts.push(o); hit.box.union(b); } else clusters.push({ parts: [o], box: b });
+      }
+      for (const { parts } of clusters) {
+        const lb = parts.reduce((b, o) => b.union(boxOf(o)), new THREE.Box3());
+        const pots = all.filter(o => !leaves.includes(o) && o.geometry.type === 'CylinderGeometry' && (() => { const b = boxOf(o), cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2; return cx > lb.min.x && cx < lb.max.x && cz > lb.min.z && cz < lb.max.z && b.max.y <= lb.min.y + 0.06 && b.min.y > lb.min.y - 0.5; })());
         const box = pots.reduce((b, o) => b.union(boxOf(o)), lb.clone());
-        swap(g, [...leaves, ...pots], box.getSize(V3).y < 0.45 ? 'potted_plant_04' : 'potted_plant_02', box, true);
+        swap(g, [...parts, ...pots], box.getSize(V3).y < 0.45 ? 'potted_plant_04' : 'potted_plant_02', box, true);
       }
     }
   }
