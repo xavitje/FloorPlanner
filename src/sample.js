@@ -1,3 +1,4 @@
+import { PROJECT_VERSION } from './migrate.js';
 import { uid } from './util.js';
 import { t } from './i18n.js';
 
@@ -8,7 +9,7 @@ import { t } from './i18n.js';
 // models: {id: {name, ext, data(base64), s, off:[x,y,z], w, d, h}}
 // underlay: {src(dataURL), x, z, mpp (metres per pixel), pw, ph, opacity, show} | null
 export function emptyProject(name) {
-  return { id: uid(), name, version: 1, created: Date.now(), updated: Date.now(), wallH: 2.6, walls: [], rooms: [], items: [], models: {}, underlay: null, thumb: '' };
+  return { id: uid(), name, version: PROJECT_VERSION, created: Date.now(), updated: Date.now(), wallH: 2.6, walls: [], rooms: [], items: [], models: {}, underlay: null, thumb: '' };
 }
 
 const R = Math.PI / 2;

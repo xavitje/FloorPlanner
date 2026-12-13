@@ -84,7 +84,8 @@ ul.plain{padding-left:18px;margin:4px 0}
 #walkstart{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:18px;min-height:56px;padding:0 28px;background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 10px 30px #0004}
 #walkstart[hidden],#walkui[hidden],#hint[hidden]{display:none}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
-#hint{position:absolute;left:10px;top:10px;right:10px;max-width:760px;font-size:13px;background:color-mix(in srgb,var(--card) 88%,transparent);padding:6px 10px;border-radius:8px;pointer-events:none}
+#hint{position:absolute;left:10px;top:10px;right:10px;max-width:760px;font-size:13px;background:color-mix(in srgb,var(--card) 88%,transparent);padding:6px 10px;border-radius:8px;pointer-events:none;transition:opacity .6s}
+#hint.gone{opacity:0}
 #measure{position:absolute;background:#14171a;color:#fff;font-size:12.5px;padding:3px 7px;border-radius:6px;pointer-events:none}
 #panel[hidden]{display:none}
 #panel{position:absolute;right:12px;bottom:12px;width:300px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0002;display:grid;gap:8px}
@@ -113,6 +114,7 @@ ul.plain{padding-left:18px;margin:4px 0}
 .settings .grid2{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .packs{list-style:none;padding:0;margin:6px 0 10px;display:grid;gap:4px}
 .packs li{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:4px 4px 4px 10px}
+.packs li>span:first-child{flex:1;min-width:0}.packs li>.row{flex-shrink:0}
 .modal .mbody{max-height:70vh;overflow:auto}
 table.keys{border-collapse:collapse;width:100%}table.keys td{padding:4px 6px;border-bottom:1px solid var(--line)}
 kbd{font:12.5px Figtree,sans-serif;background:var(--btn);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
@@ -136,3 +138,6 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 .cmp-l{left:10px}.cmp-r{right:10px}
 .cmp-range{width:100%;margin-top:10px}
 #variant{max-width:180px}
+#fps{position:absolute;right:10px;top:10px;font:12px ui-monospace,monospace;background:#000a;color:#fff;padding:3px 8px;border-radius:6px;pointer-events:none}
+#fps[hidden]{display:none}
+.notes{white-space:pre-wrap;max-height:200px;overflow:auto;background:var(--btn);padding:8px 10px;border-radius:8px;font:13px/1.4 inherit}

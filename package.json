@@ -5,8 +5,9 @@
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
-    "test": "node tests/catalog.test.mjs && node tests/sun.test.mjs",
-    "plugins": "node scripts/build-plugins.mjs"
+    "test": "node tests/catalog.test.mjs && node tests/sun.test.mjs && node tests/migrate.test.mjs",
+    "plugins": "node scripts/build-plugins.mjs",
+    "screens": "node tests/screens.mjs"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.3.1",
@@ -14,6 +15,8 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-http": "^2.10.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "dxf-parser": "^1.1.2",
     "fflate": "^0.8.2",
     "jspdf": "^2.5.2",
@@ -23,6 +26,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "esbuild": "^0.25.12",
+    "playwright": "^1.66.0",
     "vite": "^6.4.6"
   },
   "private": true,

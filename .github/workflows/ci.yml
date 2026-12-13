@@ -18,3 +18,22 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  screens:
+    # Screenshots of the sample apartment with the Realistisch plugin; fails on errors in the page.
+    # Download them under the workflow run → Artifacts → screenshots.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run plugins
+      - run: npx playwright install --with-deps chromium
+      - run: npm run screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/*.png

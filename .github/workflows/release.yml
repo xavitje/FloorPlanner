@@ -21,6 +21,11 @@ jobs:
           - platform: macos-latest
             args: '--target universal-apple-darwin'
     runs-on: ${{ matrix.platform }}
+    env:
+      # code signing switches itself on once these secrets exist (see docs/SIGNING.md)
+      HAS_APPLE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,9 +45,41 @@ jobs:
       - run: npm ci
       - run: npm test
 
+      - name: No update key yet, so build without update files
+        if: env.HAS_UPDATER_KEY != 'true'
+        shell: bash
+        run: node -e "const f='src-tauri/tauri.conf.json',c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: Mac signing and notarisation
+        if: matrix.platform == 'macos-latest' && env.HAS_APPLE == 'true'
+        run: |
+          echo "APPLE_CERTIFICATE=${{ secrets.APPLE_CERTIFICATE }}" >> "$GITHUB_ENV"
+          echo "APPLE_CERTIFICATE_PASSWORD=${{ secrets.APPLE_CERTIFICATE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "APPLE_SIGNING_IDENTITY=${{ secrets.APPLE_SIGNING_IDENTITY }}" >> "$GITHUB_ENV"
+          echo "APPLE_ID=${{ secrets.APPLE_ID }}" >> "$GITHUB_ENV"
+          echo "APPLE_PASSWORD=${{ secrets.APPLE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}" >> "$GITHUB_ENV"
+
+      - name: Windows signing (Azure Trusted Signing)
+        if: matrix.platform == 'windows-latest' && env.HAS_AZURE == 'true'
+        shell: bash
+        env:
+          ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+        run: |
+          cargo install trusted-signing-cli --locked
+          echo "AZURE_CLIENT_ID=${{ secrets.AZURE_CLIENT_ID }}" >> "$GITHUB_ENV"
+          echo "AZURE_CLIENT_SECRET=${{ secrets.AZURE_CLIENT_SECRET }}" >> "$GITHUB_ENV"
+          echo "AZURE_TENANT_ID=${{ secrets.AZURE_TENANT_ID }}" >> "$GITHUB_ENV"
+          node -e "const f='src-tauri/tauri.conf.json',c=require('./'+f);c.bundle.windows.signCommand='trusted-signing-cli -e '+process.env.ENDPOINT+' -a '+process.env.ACCOUNT+' -c '+process.env.PROFILE+' %1';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # signs the update files; the app only installs updates signed with this key (latest.json is uploaded too)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: 'Huisplanner v__VERSION__'
@@ -66,11 +103,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run plugins
+      - run: npx playwright install --with-deps chromium
+      - run: npm run screens
       - uses: actions/upload-artifact@v4
         with:
           name: plugins
-          path: dist-plugins/*.hpplugin
+          path: dist-plugins/*
       - name: Add plugins to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "v$(node -p "require('./package.json').version")" dist-plugins/*.hpplugin --clobber || echo "Release not found; the plugins are in the workflow artifacts."
+        run: gh release upload "v$(node -p "require('./package.json').version")" dist-plugins/*.hpplugin dist-plugins/plugins.json screenshots/*.png --clobber || echo "Release not found; the plugins are in the workflow artifacts."

@@ -14,6 +14,8 @@ export const DEFAULTS = {
   eye: 165,             // eye height (cm)
   light: 'day',         // day | evening | night
   pluginsOff: [],       // ids of installed plugins that are switched off
+  autoUpdate: true,     // look for a new version at startup
+  fps: false,           // show frames per second in the 3D view (performance check)
 };
 export const S = { ...DEFAULTS };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* corrupt settings: use defaults */ }

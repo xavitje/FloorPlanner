@@ -11,14 +11,50 @@
   },
   "app": {
     "windows": [
-      { "title": "Huisplanner", "width": 1360, "height": 860, "minWidth": 960, "minHeight": 620, "zoomHotkeysEnabled": true }
+      {
+        "title": "Huisplanner",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 620,
+        "zoomHotkeysEnabled": true
+      }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "dmg", "app"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper" } }
+    "targets": [
+      "nsis",
+      "msi",
+      "dmg",
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2OTNDNEFEOEVFQTdGNzMKUldSemYrcU9yY1NUOW9SUEgrZWlJQU1DbDdqZ1BNZDVGbkRhd0x2eS85eVhocWN6cjh2ZDUxbEYK",
+      "endpoints": [
+        "https://github.com/xavitje/FloorPlanner/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

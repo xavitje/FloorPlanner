@@ -2,13 +2,24 @@
 
 Een plugin is een `.hpplugin`-bestand: een zip met bovenin
 
-- `plugin.json` met `id` (kleine letters, cijfers, `-`), `name`, `version`, `author`, `description`, `main` en `apiVersion` (nu `1`);
+- `plugin.json` met `id` (kleine letters, cijfers, `-`), `name`, `version`, `author`, `description`, `main`, `apiVersion` (nu `1`) en eventueel `minApp` (laagste Huisplanner-versie, bijvoorbeeld `"0.4.2"`; een oudere app weigert de plugin dan met een duidelijke melding);
 - het hoofdbestand (`main`): een ES-module met `export default function activate(api) { … }`;
 - eventuele bestanden die de plugin nodig heeft (textures, modellen).
 
 Installeren: **Instellingen → Plugins → Plugin installeren**. Een plugin draait met dezelfde rechten als de app; installeer alleen wat je vertrouwt. Het hoofdbestand moet op zichzelf staan (geen `import` van andere bestanden); gebruik `api.THREE` voor three.js.
 
 Inpakken: zet de map in `plugins/<id>/` en draai `npm run plugins`; het resultaat staat in `dist-plugins/`.
+
+## Autocomplete
+
+Kopieer `docs/huisplanner-plugin.d.ts` naast je `main.js` en zet bovenaan:
+
+```js
+/** @param {import('./huisplanner-plugin').PluginApi} api */
+export default function activate(api) { /* … */ }
+```
+
+VS Code geeft dan aanvulling en controle op de hele API (installeer `@types/three` voor de three.js-typen).
 
 ## De `api`
 

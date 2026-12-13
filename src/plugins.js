@@ -19,12 +19,17 @@ const fields = { item: [], room: [], project: [] };
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', glb: 'model/gltf-binary' };
 
+import pkg from '../package.json';
+
+import { versionAtLeast } from './version.js';
+
 export function readManifest(bytes) {
   const files = unzipSync(bytes);
   const raw = files['plugin.json'];
   if (!raw) throw new Error('Geen plugin.json in dit bestand');
   const m = JSON.parse(strFromU8(raw));
   if (!/^[a-z0-9-]+$/.test(m.id || '') || !m.name || !m.main || !files[m.main]) throw new Error('plugin.json mist id, name of main');
+  if (m.minApp && !versionAtLeast(pkg.version, m.minApp)) throw new Error(t('Deze plugin vraagt Huisplanner {v} of nieuwer', { v: m.minApp }));
   return { m, files };
 }
 

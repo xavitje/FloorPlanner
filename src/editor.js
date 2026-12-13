@@ -11,7 +11,8 @@ import { fillThumbs } from './thumbs.js';
 import { Walker } from './fp.js';
 import { S, setSettings, onSettings, applyTheme } from './settings.js';
 import { sunPos } from './sun.js';
-import { openSettings, showShortcuts, showAbout } from './settings-ui.js';
+import { openSettings, showShortcuts, showAbout, reloadApp } from './settings-ui.js';
+import { checkUpdate, pluginCatalog } from './update.js';
 import { t } from './i18n.js';
 import { runHooks, optionFields, fieldsHtml, readField, setOpt, hasProjectOptions, plugins } from './plugins.js';
 import { $, uid, esc, modal, confirmBox, toast, polyArea, polyCentroid, inPoly, fmtM, fmtM2, num } from './util.js';
@@ -54,7 +55,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       </div>
     </header>
     <aside id="side"></aside>
-    <main id="view"><div id="hint"></div><div id="measure" hidden></div><div id="panel" hidden></div>
+    <main id="view"><div id="hint"></div><div id="fps" hidden></div><div id="measure" hidden></div><div id="panel" hidden></div>
       <div id="walkui" hidden><div class="cross"></div><div class="whelp"></div></div>
       <button id="walkstart" hidden></button>
       <div id="sunbar" hidden>
@@ -96,7 +97,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   let wallKind = P.walls.length ? 'select' : 'wall', wallTh = S.wallTh / 100, lowWalls = false;
   const itemObjs = new Map(), modelCache = {}, measures = [];
   let packs = [];
-  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH, variants: P.variants, cur: P.cur });
+  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH, variants: P.variants, cur: P.cur, opt: P.opt || {} }); // underlay and sun stay out: image data / slider moves
   let hist = [snap0()], hi = 0;
 
   // ---------- rebuild ----------
@@ -243,7 +244,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   function restore(s) {
     Object.assign(P, JSON.parse(s));
     sel = selWall = selRoom = null; panel.hidden = true;
-    rebuildAll(); renderSide(); updUndo(); updVariants(); scheduleSave();
+    sceneHooks(); rebuildAll(); renderSide(); updUndo(); updVariants(); scheduleSave();
   }
   const undo = () => { if (hi > 0) restore(hist[--hi]); };
   const redo = () => { if (hi < hist.length - 1) restore(hist[++hi]); };
@@ -674,8 +675,15 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     const cat = Object.entries(CAT).map(([k, c]) => ({ key: k, thumb: k, n: t(c.n), cat: t(c.cat), catKey: c.cat, w: c.w, d: c.d, kind: 'cat', order: CATS.indexOf(c.cat) }));
     return [...own, ...cat, ...lib];
   }
+  // the tip fades out after a few seconds and only comes back when it changes (other mode, calibrating)
+  let hintT;
+  function showHint(text) {
+    if (hint.textContent === text) return;
+    hint.textContent = text; hint.classList.remove('gone');
+    clearTimeout(hintT); hintT = setTimeout(() => hint.classList.add('gone'), 7000);
+  }
   function renderSide() {
-    hint.textContent = calib ? t('Kalibreren: klik twee punten waarvan je de echte afstand weet (bijvoorbeeld de uiteinden van een maatlijn).') : HINTS()[mode];
+    showHint(calib ? t('Kalibreren: klik twee punten waarvan je de echte afstand weet (bijvoorbeeld de uiteinden van een maatlijn).') : HINTS()[mode]);
     if (mode === 'meubels') {
       const all = catalogEntries(), { q: qq, cat, sort } = sideState;
       const cats = [...new Map(all.map(e => [e.catKey, e.cat])).entries()];
@@ -1099,11 +1107,13 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         ...plugins.filter(p => p.enabled && !p.error).map(p => p.manifest.name),
         [t('Plugin-instellingen voor dit project…'), '', projectOptions, !hasProjectOptions()],
         '-',
+        [t('Plugins zoeken…'), '', () => pluginCatalog(reloadApp)],
         [t('Plugins beheren…'), '', () => openSettings(rerender)],
       ],
       help: [
         [t('Sneltoetsen'), '?', showShortcuts],
         [t('Instellingen'), '', () => openSettings(rerender)],
+        [t('Zoeken naar updates…'), '', () => checkUpdate()],
         [t('Over Huisplanner'), '', showAbout],
       ],
     }[k];
@@ -1164,6 +1174,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   const unsub = onSettings(p => {
     if ('labels' in p || 'theme' in p) rebuildRooms();
     if ('light' in p || 'theme' in p) applyLight();
+    if ('fps' in p) $('#fps', root).hidden = !S.fps;
     if ('lang' in p || 'quality' in p) { save().then(() => { close(); rerender(P, mode); }); return; }
     if (mode === 'meubels') renderSide();
     updQuick();
@@ -1229,13 +1240,15 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     for (const [id, md] of Object.entries(P.models)) { try { modelCache[id] = await loadModel(md); } catch (e) { console.warn('Model laden mislukt', md.name, e); } }
     try { await loadPacks(); } catch (e) { console.warn(e); }
     await document.fonts.ready;
-    sceneHooks(); rebuildAll(); applyTheme(); applyLight(); updQuick(); updUndo();
+    sceneHooks(); rebuildAll(); applyTheme(); applyLight(); updQuick(); updUndo(); $('#fps', root).hidden = !S.fps;
     fit(); setView('3d'); setMode(startMode || 'meubels');
     if (startMode === 'plattegrond' && !P.underlay) loadPlan();
     if (startMode && startMode !== 'meubels') setView('top');
-    const clock = new THREE.Clock();
+    const clock = new THREE.Clock(), fpsEl = $('#fps', root);
+    let frames = 0, fpsT = 0;
     renderer.setAnimationLoop(() => {
       const dt = clock.getDelta();
+      if (S.fps && (frames++, (fpsT += dt) >= 0.5)) { fpsEl.textContent = `${Math.round(frames / fpsT)} FPS · ${renderer.info.render.calls} draw calls · ${Math.round(renderer.info.render.triangles / 1000)}k △`; frames = fpsT = 0; }
       if (viewMode === 'walk') walker.update(dt); else ctl().update();
       if (walkMeas && measA3 && walker.active) { ray.setFromCamera(new THREE.Vector2(0, 0), fpCam); $('#walkui .whelp', root).textContent = `${t('Afstand')}: ${measurePreview() || '…'}`; }
       renderer.render(scene, cam);

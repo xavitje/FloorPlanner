@@ -23,6 +23,8 @@ export async function openSettings() {
         <label class="fld">${t('Thema')} ${opt('theme', S.theme, [['system', t('Systeem')], ['light', t('Licht')], ['dark', t('Donker')]])}</label>
         <label class="fld">${t('Beeldkwaliteit')} ${opt('quality', S.quality, [['low', t('Snel (lichte computers)')], ['normal', t('Normaal')], ['high', t('Mooi (met schaduwen)')]])}</label>
       </div>
+      <label class="chk"><input type="checkbox" name="autoUpdate" ${S.autoUpdate ? 'checked' : ''}> ${t('Bij het starten zoeken naar updates')}</label>
+      <label class="chk"><input type="checkbox" name="fps" ${S.fps ? 'checked' : ''}> ${t('Snelheid tonen (FPS) in de 3D-weergave')}</label>
       <h3>${t('Tekenen')}</h3>
       <div class="grid2">
         <label class="fld">${t('Snappen op raster')} ${opt('grid', S.grid, [[1, '1 cm'], [5, '5 cm'], [10, '10 cm'], [25, '25 cm']])}</label>
@@ -45,7 +47,7 @@ export async function openSettings() {
       <p class="mut">${t('Plugins voegen functies toe, zoals realistische materialen. Installeer alleen plugins die je vertrouwt: ze hebben dezelfde rechten als de app.')}</p>
       <ul class="packs">${plugins.length ? plugins.map(p => `<li><span><b>${esc(p.manifest.name)}</b> <small class="mut">${esc(p.manifest.version || '')} · ${esc(p.manifest.author || '')}</small><br><small class="mut">${esc(p.manifest.description || '')}</small>${p.error ? `<br><small class="danger-t">${esc(p.error)}</small>` : ''}</span>
         <span class="row"><label class="chk"><input type="checkbox" data-plugon="${esc(p.manifest.id)}" ${p.enabled ? 'checked' : ''}> ${t('Aan')}</label><button type="button" class="danger-t" data-delplug="${esc(p.manifest.id)}">${t('Verwijderen')}</button></span></li>`).join('') : `<li class="mut">${t('Nog geen plugins.')}</li>`}</ul>
-      <button type="button" id="addplug">${t('Plugin installeren (.hpplugin)…')}</button>
+      <div class="two"><button type="button" id="findplug">${t('Plugins zoeken…')}</button><button type="button" id="addplug">${t('Plugin installeren (.hpplugin)…')}</button></div>
       <p><button type="button" class="ghost" id="reset">${t('Standaardinstellingen herstellen')}</button></p>
     </div>`,
     onOpen: f => {
@@ -56,6 +58,7 @@ export async function openSettings() {
       });
       f.addEventListener('click', async e => {
         const b = e.target.closest('button[type=button]'); if (!b) return;
+        if (b.id === 'findplug') return (await import('./update.js')).pluginCatalog(reloadApp);
         if (b.dataset.delpack && await confirmBox(t('Modelpakket verwijderen?'), t('Projecten waarin je deze modellen al gebruikt houden hun eigen kopie.'))) {
           await deletePack(b.dataset.delpack); packs = await listPacks(); f.querySelector('#packs').innerHTML = packList();
         }
@@ -81,11 +84,11 @@ export async function openSettings() {
   });
   if (!v) return;
   const n = k => (isFinite(+v[k]) && v[k] !== '' ? +v[k] : S[k]);
-  setSettings({ lang: v.lang, theme: v.theme, quality: v.quality, grid: n('grid'), wallH: n('wallH'), wallTh: n('wallTh'), snap: v.snap, labels: v.labels, speed: n('speed'), sens: n('sens'), eye: n('eye') });
+  setSettings({ lang: v.lang, theme: v.theme, quality: v.quality, grid: n('grid'), wallH: n('wallH'), wallTh: n('wallTh'), snap: v.snap, labels: v.labels, speed: n('speed'), sens: n('sens'), eye: n('eye'), fps: v.fps, autoUpdate: v.autoUpdate });
 }
 
 // Plugins are loaded once at start-up, so changes need a reload (the open project is saved first).
-async function reloadApp() { try { await window.__editor?.save(); } catch { /* nothing open */ } location.reload(); }
+export async function reloadApp() { try { await window.__editor?.save(); } catch { /* nothing open */ } location.reload(); }
 
 export function showShortcuts() {
   const rows = [

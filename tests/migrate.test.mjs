@@ -1,0 +1,11 @@
+import assert from 'node:assert';
+import { migrate, PROJECT_VERSION } from '../src/migrate.js';
+const old = migrate({ name: 'oud', walls: [{ id: 'a', a: [0, 0], b: [1, 0], th: 0.1 }], items: [] });
+assert.equal(old.version, PROJECT_VERSION);
+assert.deepEqual(old.models, {}); assert.deepEqual(old.rooms, []); assert.equal(old.walls[0].kind, 'wall'); assert.equal(old.wallH, 2.6);
+const cur = { version: PROJECT_VERSION, walls: [], items: [{ id: 'x' }], rooms: [], models: {}, opt: { p: 1 } };
+assert.deepEqual(migrate(structuredClone(cur)), cur, 'an up-to-date project is left alone');
+assert.throws(() => migrate({ version: PROJECT_VERSION + 1 }), /nieuwere versie/);
+import { versionAtLeast } from '../src/version.js';
+assert.ok(versionAtLeast('0.4.10', '0.4.2')); assert.ok(versionAtLeast('0.4.2', '0.4.2')); assert.ok(!versionAtLeast('0.4.1', '0.4.2')); assert.ok(versionAtLeast('1.0.0', '0.9.9'));
+console.log('migrate + version ok');
