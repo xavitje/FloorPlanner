@@ -10,6 +10,7 @@ import { readPlan, pdfUnderlay, PLAN_EXT } from './plans.js';
 import { fillThumbs } from './thumbs.js';
 import { Walker } from './fp.js';
 import { S, setSettings, onSettings, applyTheme } from './settings.js';
+import { sunPos } from './sun.js';
 import { openSettings, showShortcuts, showAbout } from './settings-ui.js';
 import { t } from './i18n.js';
 import { runHooks, optionFields, fieldsHtml, readField, setOpt, hasProjectOptions, plugins } from './plugins.js';
@@ -35,7 +36,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
           <button data-q="snap" title="${t('Uitlijnen op raster, hoeken en punten')}">${t('Snappen')}</button>
           <button data-q="labels">${t('Kamernamen')}</button>
           <button data-q="low">${t('Muren laag')}</button>
-          <select id="qlight" title="${t('Licht')}" aria-label="${t('Licht')}">${[['day', t('Dag')], ['evening', t('Avond')], ['night', t('Nacht')]].map(([k, n]) => `<option value="${k}" ${S.light === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <select id="qlight" title="${t('Licht')}" aria-label="${t('Licht')}">${[['day', t('Dag')], ['evening', t('Avond')], ['night', t('Nacht')], ['sun', t('Zon (tijd)')]].map(([k, n]) => `<option value="${k}" ${S.light === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <button data-q="theme" title="${t('Licht of donker thema')}">${t('Donker')}</button>
           <button id="settings">${t('Instellingen')}</button>
         </div>
@@ -53,6 +54,13 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     <main id="view"><div id="hint"></div><div id="measure" hidden></div><div id="panel" hidden></div>
       <div id="walkui" hidden><div class="cross"></div><div class="whelp"></div></div>
       <button id="walkstart" hidden></button>
+      <div id="sunbar" hidden>
+        <span aria-hidden="true">☀</span>
+        <input type="range" id="sunh" min="5" max="22" step="0.25" aria-label="${t('Tijd')}"><b id="suntime"></b>
+        <select id="sunm" aria-label="${t('Maand')}">${['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].map((m, i) => `<option value="${i + 1}">${t(m)}</option>`).join('')}</select>
+        <label>${t('Noorden')} <input type="range" id="sunn" min="0" max="355" step="5"></label><span id="compass" title="${t('Noorden')}">N↑</span>
+        <span id="suninfo" class="muted"></span>
+      </div>
     </main>
   </div>`;
   const view = $('#view', root), side = $('#side', root), panel = $('#panel', root), hint = $('#hint', root), measure = $('#measure', root);
@@ -62,17 +70,18 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   const q = S.quality;
   const renderer = new THREE.WebGLRenderer({ antialias: q !== 'low', preserveDrawingBuffer: true });
   renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio, q === 'high' ? 2 : 1.5));
-  renderer.shadowMap.enabled = q === 'high';
+  const shadowsOn = () => q === 'high' || (S.light === 'sun' && q !== 'low'); // sunlight is pointless without shadows
+  renderer.shadowMap.enabled = shadowsOn();
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   view.prepend(renderer.domElement);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8070, 2.2); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(8, 15, 4); scene.add(sun, sun.target);
-  sun.castShadow = q === 'high'; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
+  sun.castShadow = shadowsOn(); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), M(0xc9d0c8));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.receiveShadow = true; scene.add(ground);
 
-  const gWalls = new THREE.Group(), gRooms = new THREE.Group(), gItems = new THREE.Group(), gUnder = new THREE.Group(), gHelp = new THREE.Group(), gMeas = new THREE.Group(), gLamps = new THREE.Group();
-  scene.add(gWalls, gRooms, gItems, gUnder, gHelp, gMeas, gLamps);
+  const gRoof = new THREE.Group(), gWalls = new THREE.Group(), gRooms = new THREE.Group(), gItems = new THREE.Group(), gUnder = new THREE.Group(), gHelp = new THREE.Group(), gMeas = new THREE.Group(), gLamps = new THREE.Group();
+  scene.add(gRoof, gWalls, gRooms, gItems, gUnder, gHelp, gMeas, gLamps);
 
   const persp = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
   const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 500);
@@ -92,7 +101,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   const mark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xff7a00, transparent: true, opacity: 0.45, depthWrite: false }));
   mark.rotation.x = -Math.PI / 2; mark.position.y = 0.012;
   const dark = () => document.documentElement.dataset.theme === 'dark';
-  function shadows(g) { if (q === 'high') g.traverse(o => { if (o.isMesh && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } }); }
+  function shadows(g) { if (shadowsOn()) g.traverse(o => { if (o.isMesh && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } }); }
   function rebuildWalls() {
     clear(gWalls);
     for (const w of P.walls) { const g = wallMesh(w, P.wallH); runHooks('wall', g, w, P); gWalls.add(g); }
@@ -102,15 +111,15 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       m.position.set((w.a[0] + w.b[0]) / 2, P.wallH + 0.02, (w.a[1] + w.b[1]) / 2); m.rotation.y = -Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
       gWalls.add(m);
     }
-    gWalls.scale.y = lowWalls && viewMode !== 'walk' ? 0.35 : 1;
+    gWalls.scale.y = gRoof.scale.y = lowWalls && viewMode !== 'walk' ? 0.35 : 1;
     shadows(gWalls);
   }
   function rebuildRooms() {
-    clear(gRooms);
+    clear(gRooms); buildRoof();
     for (const r of P.rooms) {
       const m = roomMesh(r);
       if (r.id === selRoom) m.material.color.lerp(new THREE.Color(0xff7a00), 0.35);
-      m.receiveShadow = q === 'high';
+      m.receiveShadow = shadowsOn();
       runHooks('room', m, r, P);
       gRooms.add(m);
       if (r.name && S.labels) gRooms.add(roomLabel(r, false));
@@ -123,14 +132,32 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   }
   function rebuildUnder() { clear(gUnder); if (P.underlay?.show) gUnder.add(underlayMesh(P.underlay)); }
   const rebuildAll = () => { rebuildWalls(); rebuildRooms(); rebuildItems(); rebuildUnder(); fitShadow(); };
+  const shC = new THREE.Vector3(), sunDir = new THREE.Vector3(0.6, 1, 0.3);
+  let shR = 10;
   function fitShadow() {
-    const bb = bounds(P), cx = (bb.x1 + bb.x2) / 2, cz = (bb.z1 + bb.z2) / 2, r = Math.max(bb.x2 - bb.x1, bb.z2 - bb.z1) / 2 + 2;
-    sun.target.position.set(cx, 0, cz); sun.position.set(cx + r * 0.6, 20, cz + r * 0.3);
-    Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 60 }); sun.shadow.camera.updateProjectionMatrix();
+    const bb = bounds(P);
+    shC.set((bb.x1 + bb.x2) / 2, 0, (bb.z1 + bb.z2) / 2); shR = Math.max(bb.x2 - bb.x1, bb.z2 - bb.z1) / 2 + 2;
+    placeSun();
   }
+  function placeSun() {
+    if (S.light !== 'sun') sunDir.set(shR * 0.6, 20, shR * 0.3).normalize();
+    const dist = shR + 25;
+    sun.target.position.copy(shC); sun.position.copy(shC).addScaledVector(sunDir, dist);
+    Object.assign(sun.shadow.camera, { left: -shR, right: shR, top: shR, bottom: -shR, near: 1, far: dist + shR + 10 }); sun.shadow.camera.updateProjectionMatrix();
+  }
+  const sunOpts = () => ({ hour: 14, month: 6, north: 0, ...P.sun });
 
   // Day / evening / night. At night the lamps in the room light up.
   function applyLight() {
+    if (renderer.shadowMap.enabled !== shadowsOn()) { // switching to or from sunlight: shaders must be rebuilt with or without shadows
+      renderer.shadowMap.enabled = sun.castShadow = shadowsOn();
+      scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+      return rebuildAll();
+    }
+    $('#sunbar', root).hidden = S.light !== 'sun';
+    buildRoof();
+    if (S.light === 'sun') return applySun();
+    placeSun();
     const L = S.light, d = dark();
     hemi.intensity = { day: 2.2, evening: 1.1, night: 0.25 }[L];
     hemi.color.set(L === 'evening' ? 0xffd6a8 : L === 'night' ? 0x8090c0 : 0xffffff);
@@ -139,7 +166,42 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     scene.background = new THREE.Color(L === 'night' ? 0x0d1220 : L === 'evening' ? (d ? 0x3a2a24 : 0xe8c9a8) : d ? 0x1b2026 : 0xdfe5e8);
     ground.material.color.set(L === 'night' || d ? 0x2b3036 : 0xc9d0c8);
     clear(gLamps);
-    if (L === 'day') return;
+    if (L !== 'day') lamps(L);
+  }
+
+  // Real sun for a time and month; the plan's north can be turned.
+  // invisible roof that only casts shadow, so sunlight comes in through the windows and not from above
+  const roofM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+  function buildRoof() {
+    clear(gRoof);
+    if (S.light !== 'sun') return;
+    for (const r of P.rooms) {
+      const geo = new THREE.ShapeGeometry(new THREE.Shape(r.pts.map(([x, z]) => new THREE.Vector2(x, z)))).rotateX(Math.PI / 2).translate(0, P.wallH - 0.005, 0);
+      const m = new THREE.Mesh(geo, roofM); m.castShadow = true; gRoof.add(m);
+    }
+  }
+  function applySun() {
+    const o = sunOpts(), { alt, az } = sunPos(o.month, o.hour), d = dark();
+    const nr = o.north * Math.PI / 180, a = az * Math.PI / 180, ca = Math.cos(alt * Math.PI / 180);
+    // north points up in the plan (-z) when north = 0, turned clockwise
+    sunDir.set(ca * (Math.cos(a) * Math.sin(nr) + Math.sin(a) * Math.cos(nr)), Math.sin(alt * Math.PI / 180), ca * (-Math.cos(a) * Math.cos(nr) + Math.sin(a) * Math.sin(nr))).normalize();
+    placeSun();
+    const up = Math.max(0, Math.sin(alt * Math.PI / 180)), low = THREE.MathUtils.clamp(alt / 20, 0, 1);
+    sun.intensity = alt > 0 ? 3.6 * Math.min(1, up * 3) : 0;
+    sun.color.set(0xffa060).lerp(new THREE.Color(0xfff6ea), low);
+    hemi.intensity = alt > -4 ? 0.25 + 0.6 * Math.min(1, up * 2.5) : 0.25; // low, so sun patches stand out from the shade
+    hemi.color.set(alt < -4 ? 0x8090c0 : 0xffd6a8).lerp(new THREE.Color(0xffffff), low);
+    scene.background = new THREE.Color(alt < -4 ? 0x0d1220 : alt < 8 ? (d ? 0x3a2a24 : 0xe8c9a8) : d ? 0x1b2026 : 0xdfe5e8);
+    ground.material.color.set(alt < -4 || d ? 0x2b3036 : 0xc9d0c8);
+    const hh = Math.floor(o.hour), mm = Math.round((o.hour - hh) * 60);
+    $('#sunh', root).value = o.hour; $('#sunm', root).value = o.month; $('#sunn', root).value = o.north;
+    $('#suntime', root).textContent = `${hh}:${String(mm).padStart(2, '0')}`;
+    $('#compass', root).style.transform = `rotate(${o.north}deg)`;
+    $('#suninfo', root).textContent = alt > 0 ? `${t('zonhoogte')} ${Math.round(alt)}°` : t('zon onder');
+    clear(gLamps);
+    if (alt < 3) lamps(alt < -4 ? 'night' : 'evening');
+  }
+  function lamps(L) {
     let n = 0;
     for (const it of P.items) {
       const lh = CAT[it.t]?.lh;
@@ -149,6 +211,8 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       gLamps.add(l);
     }
   }
+  for (const [id, key] of [['sunh', 'hour'], ['sunm', 'month'], ['sunn', 'north']])
+    $('#' + id, root).addEventListener('input', e => { P.sun = { ...sunOpts(), [key]: +e.target.value }; applySun(); scheduleSave(); });
 
   function showMark() {
     mark.parent && mark.parent.remove(mark);
@@ -206,7 +270,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     pctl.enabled = v === '3d'; octl.enabled = v === 'top';
     $('#walkui', root).hidden = true; $('#walkstart', root).hidden = true;
     for (const [id, k] of [['#v3d', '3d'], ['#vtop', 'top'], ['#vwalk', 'walk']]) $(id, root).classList.toggle('on', v === k);
-    gWalls.scale.y = lowWalls ? 0.35 : 1;
+    gWalls.scale.y = gRoof.scale.y = lowWalls ? 0.35 : 1;
     hint.hidden = false;
   }
   const ctl = () => (viewMode === 'top' ? octl : pctl);
@@ -216,7 +280,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   function startWalk() {
     stopDrawing(); select(null);
     viewMode = 'walk'; cam = fpCam; pctl.enabled = octl.enabled = false; pctl.autoRotate = false;
-    gWalls.scale.y = 1; hint.hidden = true; fpCam.fov = 72; fpCam.updateProjectionMatrix();
+    gWalls.scale.y = gRoof.scale.y = 1; hint.hidden = true; fpCam.fov = 72; fpCam.updateProjectionMatrix();
     for (const [id, k] of [['#v3d', '3d'], ['#vtop', 'top'], ['#vwalk', 'walk']]) $(id, root).classList.toggle('on', k === 'walk');
     const tg = pctl.target, room = P.rooms.slice().sort((a, b) => polyArea(b.pts) - polyArea(a.pts))[0];
     const [x, z] = room ? polyCentroid(room.pts) : [tg.x, tg.z];
@@ -753,6 +817,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         title: t('Exporteren'), ok: t('Verder'), body: `<div class="choices">
           <label><input type="radio" name="k" value="pdf" checked><b>PDF</b><small>${t('Plattegrond met indeling, om te printen of te delen')}</small></label>
           <label><input type="radio" name="k" value="glb"><b>${t('3D-model (.glb)')}</b><small>${t('Voor Blender, SketchUp of andere 3D-programma\'s')}</small></label>
+          <label><input type="radio" name="k" value="photo"><b>${t('Foto (mooie render)')}</b><small>${t('Met echte schaduwen en zachte hoeken, tot 4K')}</small></label>
           <label><input type="radio" name="k" value="png"><b>${t('Afbeelding (.png)')}</b><small>${t('Wat je nu in beeld ziet')}</small></label>
           <label><input type="radio" name="k" value="proj"><b>${t('Projectbestand (.huisplan)')}</b><small>${t('Om te bewaren of op een andere computer te openen')}</small></label></div>`
       });
@@ -761,11 +826,45 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     }
     const n = fname(P);
     if (kind === 'pdf') return pdfDialog(n);
+    if (kind === 'photo') return photoDialog();
     if (kind === 'png') return saveFile(n + '.png', dataUrlBytes(shot(view.clientWidth * 2, view.clientHeight * 2)), t('Afbeelding'), 'png').then(ok => ok && toast(t('Afbeelding opgeslagen')));
     if (kind === 'proj') return saveFile(n + '.huisplan', JSON.stringify(P), t('Huisplan-project'), 'huisplan').then(ok => ok && toast(t('Project opgeslagen')));
     const g = new THREE.Group(); g.add(gWalls.clone(), gRooms.clone(), gItems.clone());
     g.traverse(o => { if (o === mark || o.isLine || o.userData.label) o.visible = false; });
     try { await saveFile(n + '.glb', await exportGLB(g), t('3D-model'), 'glb') && toast(t('3D-model opgeslagen')); } catch (e) { toast(t('Exporteren mislukt') + ': ' + e.message); }
+  }
+  // Photo mode: a nicer still than the live view (shadows always on, ambient occlusion, optional depth of field)
+  async function photoDialog() {
+    const v = await modal({
+      title: t('Foto maken'), ok: t('Foto maken'), body: `
+        <label class="fld">${t('Formaat')} <select name="size"><option value="1920x1080">Full HD (1920 × 1080)</option><option value="2560x1440" selected>2K (2560 × 1440)</option><option value="3840x2160">4K (3840 × 2160)</option></select></label>
+        <label class="chk"><input type="checkbox" name="ao" checked> ${t('Zachte schaduwen in hoeken en kieren')}</label>
+        <label class="chk"><input type="checkbox" name="dof"> ${t('Scherptediepte (achtergrond wazig)')}</label>
+        <p class="muted">${t('De foto wordt gemaakt vanuit het huidige standpunt. Tip: Rondlopen geeft de mooiste foto\'s.')}</p>`
+    });
+    if (!v) return;
+    toast(t('Foto wordt gemaakt…'));
+    await new Promise(r => setTimeout(r, 50));
+    const [w, h] = v.size.split('x').map(Number), { renderPhoto } = await import('./photo.js');
+    const c = (viewMode === 'walk' ? fpCam : persp).clone(); c.aspect = w / h; c.updateProjectionMatrix();
+    ray.setFromCamera(new THREE.Vector2(0, 0), c);
+    const focus = ray.intersectObjects([gItems, gWalls, gRooms], true)[0]?.distance || 3;
+    const prev = renderer.getSize(new THREE.Vector2()), hadShadows = renderer.shadowMap.enabled, vis = [gHelp.visible, gUnder.visible, gMeas.visible];
+    const recompile = () => scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+    const labels = []; gRooms.traverse(o => { if (o.userData.label && o.visible) { labels.push(o); o.visible = false; } });
+    gHelp.visible = gUnder.visible = gMeas.visible = mark.visible = false;
+    if (!hadShadows) { renderer.shadowMap.enabled = sun.castShadow = true; scene.traverse(o => { if (o.isMesh && !o.material.transparent) o.castShadow = o.receiveShadow = true; }); recompile(); }
+    sun.shadow.mapSize.set(4096, 4096); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    renderer.setSize(w, h, false);
+    let url;
+    try { url = renderPhoto({ renderer, scene, camera: c, w, h, ao: v.ao, dof: v.dof, focus }); }
+    catch (e) { console.error(e); toast(t('Foto mislukt') + ': ' + e.message); }
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    if (!hadShadows) { renderer.shadowMap.enabled = sun.castShadow = false; recompile(); }
+    renderer.setSize(prev.x, prev.y, false); [gHelp.visible, gUnder.visible, gMeas.visible] = vis; mark.visible = true; labels.forEach(o => { o.visible = true; }); resize();
+    if (!url) return;
+    const ok = await modal({ title: t('Foto'), wide: true, ok: t('Opslaan'), body: `<img src="${url}" alt="${t('Foto')}" style="width:100%;border-radius:8px;display:block">` });
+    if (ok) saveFile(fname(P) + ' foto.png', dataUrlBytes(url), t('Afbeelding'), 'png').then(r => r && toast(t('Foto opgeslagen')));
   }
   const dataUrlBytes = u => Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0));
   async function pdfDialog(n) {
@@ -805,6 +904,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         '-', t('Exporteren'),
         [t('PDF…'), '', () => exportMenu('pdf')],
         [t('3D-model (.glb)'), '', () => exportMenu('glb')],
+        [t('Foto (mooie render)…'), '', () => exportMenu('photo')],
         [t('Afbeelding (.png)'), '', () => exportMenu('png')],
         [t('Projectbestand (.huisplan)'), '', () => exportMenu('proj')],
       ],
@@ -834,6 +934,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('Dag'), '', () => setLight('day'), false, S.light === 'day'],
         [t('Avond'), '', () => setLight('evening'), false, S.light === 'evening'],
         [t('Nacht (lampen aan)'), '', () => setLight('night'), false, S.light === 'night'],
+        [t('Zon op tijd en maand'), '', () => setLight('sun'), false, S.light === 'sun'],
         '-',
         [t('Rondleiding (langzaam draaien)'), '', () => { setView('3d'); pctl.autoRotate = !pctl.autoRotate; }, false, pctl.autoRotate],
         [t('Schermafbeelding opslaan'), '', () => exportMenu('png')],
@@ -902,7 +1003,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (k === 'snap') setSettings({ snap: !S.snap });
     if (k === 'labels') setSettings({ labels: !S.labels });
     if (k === 'theme') setSettings({ theme: dark() ? 'light' : 'dark' });
-    if (k === 'low') { lowWalls = !lowWalls; gWalls.scale.y = lowWalls && viewMode !== 'walk' ? 0.35 : 1; }
+    if (k === 'low') { lowWalls = !lowWalls; gWalls.scale.y = gRoof.scale.y = lowWalls && viewMode !== 'walk' ? 0.35 : 1; }
     updQuick();
   }
   function updQuick() {

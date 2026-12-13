@@ -124,3 +124,8 @@ kbd{font:12.5px Figtree,sans-serif;background:var(--btn);border:1px solid var(--
 body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 .dragghost{position:fixed;width:96px;height:72px;object-fit:contain;transform:translate(-50%,-60%);pointer-events:none;z-index:40;opacity:.85;filter:drop-shadow(0 6px 12px #0004)}
 .dragghost[hidden]{display:none}
+#sunbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:12px;padding:8px 14px;box-shadow:0 8px 24px #0003;white-space:nowrap}
+#sunbar[hidden]{display:none}
+#sunbar input[type=range]{width:160px}
+#sunbar #suntime{min-width:44px;font-variant-numeric:tabular-nums}
+#compass{display:inline-block;font-weight:700;transition:transform .15s}
