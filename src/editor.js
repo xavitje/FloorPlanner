@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { usedDesigns } from './designs.js';
 import { CAT, CATS, M } from './catalog.js';
 import { wallMesh, roomMesh, roomLabel, underlayMesh, itemMesh, itemSize, itemName, cutOpening, openingDefaults, OPEN_KINDS } from './world.js';
 import { importModel, loadModel, exportGLB } from './models.js';
 import { makePdf, bounds } from './pdf.js';
-import { saveProject, pickFile, saveFile, listPacks, savePack, download, modelKind } from './store.js';
+import { CABLE_TYPES, cableLen, wallCrossings, cablesCsv } from './cables.js';
+import { saveProject, pickFile, saveFile, listPacks, savePack, download, modelKind, isTauri } from './store.js';
 import { importPack } from './library.js';
 import { readPlan, pdfUnderlay, PLAN_EXT } from './plans.js';
 import { fillThumbs } from './thumbs.js';
@@ -13,7 +15,7 @@ import { S, setSettings, onSettings, applyTheme } from './settings.js';
 import { sunPos } from './sun.js';
 import { openSettings, showShortcuts, showAbout, reloadApp } from './settings-ui.js';
 import { checkUpdate, pluginCatalog } from './update.js';
-import { t } from './i18n.js';
+import { t, locale } from './i18n.js';
 import { runHooks, optionFields, fieldsHtml, readField, setOpt, hasProjectOptions, plugins } from './plugins.js';
 import { $, uid, esc, modal, confirmBox, toast, polyArea, polyCentroid, inPoly, fmtM, fmtM2, num } from './util.js';
 
@@ -23,10 +25,10 @@ const TOOLS = () => [['select', t('Selecteren')], ...KINDS()];
 const KINDS = () => [['wall', t('Muur')], ['window', t('Raam')], ['door', t('Deur')], ['glassdoor', t('Glazen deur')], ['opening', t('Opening')]];
 const fname = P => P.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'huisplan';
 
-export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
+export function openEditor(root, P, { onBack, onNew, startMode, rerender, onDesign, place }) {
   // variants: alternative furniture layouts; P.items is the current one, the others keep their own items
   if (!P.variants?.length) { P.variants = [{ id: uid(), name: t('Indeling') + ' A', items: null }]; P.cur = P.variants[0].id; }
-  const MODES = [['meubels', t('Inrichten')], ['muren', t('Muren, ramen & deuren')], ['kamers', t('Kamers')], ['plattegrond', t('Plattegrond')], ['meten', t('Meten')]];
+  const MODES = [['meubels', t('Inrichten')], ['muren', t('Muren, ramen & deuren')], ['kamers', t('Kamers')], ['plattegrond', t('Plattegrond')], ['meten', t('Meten')], ['kabels', t('Kabels')]];
   root.innerHTML = `
   <div class="ed">
     <header class="top">
@@ -84,8 +86,8 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), M(0xc9d0c8));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.receiveShadow = true; scene.add(ground);
 
-  const gRoof = new THREE.Group(), gWalls = new THREE.Group(), gRooms = new THREE.Group(), gItems = new THREE.Group(), gUnder = new THREE.Group(), gHelp = new THREE.Group(), gMeas = new THREE.Group(), gLamps = new THREE.Group();
-  scene.add(gRoof, gWalls, gRooms, gItems, gUnder, gHelp, gMeas, gLamps);
+  const gRoof = new THREE.Group(), gWalls = new THREE.Group(), gRooms = new THREE.Group(), gItems = new THREE.Group(), gUnder = new THREE.Group(), gHelp = new THREE.Group(), gMeas = new THREE.Group(), gLamps = new THREE.Group(), gCables = new THREE.Group();
+  scene.add(gRoof, gWalls, gRooms, gItems, gUnder, gHelp, gMeas, gLamps, gCables);
 
   const persp = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
   const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 500);
@@ -96,8 +98,10 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   let mode = 'meubels', sel = null, selWall = null, selRoom = null, chain = null, roomPts = [], calib = null, drag = null, down = null, measA = null;
   let wallKind = P.walls.length ? 'select' : 'wall', wallTh = S.wallTh / 100, lowWalls = false;
   const itemObjs = new Map(), modelCache = {}, measures = [];
+  let selCable = null, cDraw = null, cDrag = null, cablesOn = false; // cablesOn: also show cables outside the Kabels mode
+  P.cables ||= [];
   let packs = [];
-  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH, variants: P.variants, cur: P.cur, opt: P.opt || {} }); // underlay and sun stay out: image data / slider moves
+  const snap0 = () => JSON.stringify({ walls: P.walls, rooms: P.rooms, items: P.items, wallH: P.wallH, variants: P.variants, cur: P.cur, opt: P.opt || {}, cables: P.cables }); // underlay and sun stay out: image data / slider moves
   let hist = [snap0()], hi = 0;
 
   // ---------- rebuild ----------
@@ -135,7 +139,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     shadows(gItems); showMark(); applyLight();
   }
   function rebuildUnder() { clear(gUnder); if (P.underlay?.show) gUnder.add(underlayMesh(P.underlay)); }
-  const rebuildAll = () => { rebuildWalls(); rebuildRooms(); rebuildItems(); rebuildUnder(); fitShadow(); };
+  const rebuildAll = () => { rebuildWalls(); rebuildRooms(); rebuildItems(); rebuildUnder(); rebuildCables(); fitShadow(); };
   const shC = new THREE.Vector3(), sunDir = new THREE.Vector3(0.6, 1, 0.3);
   let shR = 10;
   function fitShadow() {
@@ -231,7 +235,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   let saveT;
   function changed(what = 'all') {
     hist = hist.slice(0, hi + 1); hist.push(snap0()); if (hist.length > 100) hist.shift(); hi = hist.length - 1;
-    if (what === 'items') rebuildItems(); else if (what === 'walls') rebuildWalls(); else if (what === 'rooms') rebuildRooms(); else if (what !== 'none') rebuildAll();
+    if (what === 'items') rebuildItems(); else if (what === 'walls') rebuildWalls(); else if (what === 'rooms') rebuildRooms(); else if (what === 'cables') rebuildCables(); else if (what !== 'none') rebuildAll();
     updUndo(); scheduleSave();
   }
   function updUndo() { $('#undo', root).disabled = hi === 0; $('#redo', root).disabled = hi >= hist.length - 1; }
@@ -239,11 +243,12 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   async function save() {
     clearTimeout(saveT);
     P.thumb = shot(360, 240, 'top', 'jpeg', 0.7);
+    P.designs = usedDesigns(P); // own furniture travels with the project file
     try { await saveProject(P); } catch (e) { console.error(e); toast(t('Opslaan mislukt') + ': ' + e); }
   }
   function restore(s) {
     Object.assign(P, JSON.parse(s));
-    sel = selWall = selRoom = null; panel.hidden = true;
+    sel = selWall = selRoom = selCable = null; panel.hidden = true;
     sceneHooks(); rebuildAll(); renderSide(); updUndo(); updVariants(); scheduleSave();
   }
   const undo = () => { if (hi > 0) restore(hist[--hi]); };
@@ -389,12 +394,13 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     const r = view.getBoundingClientRect();
     measure.textContent = text; measure.style.left = e.clientX - r.left + 14 + 'px'; measure.style.top = e.clientY - r.top + 14 + 'px';
   }
-  function textSprite(text) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 72;
-    const k = c.getContext('2d'); k.fillStyle = '#14171a'; k.beginPath(); k.roundRect(4, 8, 248, 56, 14); k.fill();
-    k.fillStyle = '#fff'; k.font = '700 36px Figtree, sans-serif'; k.textAlign = 'center'; k.fillText(text, 128, 50);
+  function textSprite(text, bg = '#14171a') {
+    const c = document.createElement('canvas'), k = c.getContext('2d'), font = '700 36px Figtree, sans-serif';
+    k.font = font; c.width = Math.max(256, Math.ceil(k.measureText(text).width) + 48); c.height = 72;
+    k.fillStyle = bg; k.beginPath(); k.roundRect(4, 8, c.width - 8, 56, 14); k.fill();
+    k.fillStyle = '#fff'; k.font = font; k.textAlign = 'center'; k.fillText(text, c.width / 2, 50);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
-    s.scale.set(0.9, 0.25, 1); s.renderOrder = 10;
+    s.scale.set(0.9 * c.width / 256, 0.25, 1); s.renderOrder = 10;
     return s;
   }
   function addMeasure(a, b) {
@@ -434,6 +440,88 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (!q) return '';
     line3d(measA3, q, gHelp);
     return fmtM(measA3.distanceTo(q));
+  }
+
+  // ---------- cables ----------
+  const cableName = ty => t((CABLE_TYPES[ty] || CABLE_TYPES.anders)[0]);
+  const near2 = (p, a, b) => { // distance from p to segment a-b on the floor
+    const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1e-12, u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2));
+    return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dz);
+  };
+  const segAt = (c, p) => c.pts.findIndex((q, i) => i && near2(p, c.pts[i - 1], q) < pxWorld(8)) - 1;
+  const handleAt = (c, p) => c.pts.findIndex(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < pxWorld(10));
+  const cableAt = p => P.cables.slice().reverse().find(c => segAt(c, p) >= 0)?.id || null;
+  function rebuildCables() {
+    clear(gCables);
+    if (mode !== 'kabels' && !cablesOn) return;
+    const xray = mode === 'kabels'; // while editing, cables show through furniture and walls
+    const tube = (a, b, r, mat) => {
+      const v = new THREE.Vector3().subVectors(b, a), L = v.length(); if (L < 1e-4) return;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 10), mat);
+      m.position.copy(a).addScaledVector(v, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); m.renderOrder = xray ? 8 : 0; gCables.add(m);
+    };
+    for (const c of P.cables) {
+      const on = c.id === selCable, mat = new THREE.MeshStandardMaterial({ color: c.color, roughness: 0.6, depthTest: !xray, emissive: on ? 0x552200 : 0 }), r = (on ? 1.5 : 1) * (xray ? 0.025 : 0.013); // thicker while editing so it reads on the plan
+      // flat run at the height of the point it starts from, then straight up or down at the next point
+      for (let i = 1; i < c.pts.length; i++) {
+        const [x0, z0, y0] = c.pts[i - 1], [x1, z1, y1] = c.pts[i];
+        tube(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y0, z1), r, mat);
+        tube(new THREE.Vector3(x1, y0, z1), new THREE.Vector3(x1, y1, z1), r, mat);
+      }
+      if (!c.pts.length) continue;
+      const L = cableLen(c), mid = c.pts.reduce((b, q, i) => (i && Math.hypot(q[0] - c.pts[i - 1][0], q[1] - c.pts[i - 1][1]) > b.l ? { l: Math.hypot(q[0] - c.pts[i - 1][0], q[1] - c.pts[i - 1][1]), i } : b), { l: -1, i: 0 });
+      const a = c.pts[Math.max(0, mid.i - 1)], b = c.pts[mid.i], s = textSprite(`${c.name || cableName(c.type)} · ${fmtM(L.total)}`, on ? '#e65c00' : '#14171a');
+      s.position.set((a[0] + b[0]) / 2, Math.max(a[2], b[2]) + 0.4, (a[1] + b[1]) / 2); gCables.add(s);
+      if (on) for (const q of c.pts) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff7a00, depthTest: false })); d.position.set(q[0], q[2], q[1]); d.renderOrder = 11; gCables.add(d); }
+    }
+  }
+  function selectCable(id) { selCable = id; rebuildCables(); renderSide(); }
+  function newCable(c = null) { stopDrawing(); selCable = c?.id || null; cDraw = { pts: c ? [c.pts[c.pts.length - 1]] : [], c }; rebuildCables(); renderSide(); }
+  function finishCable() {
+    const d = cDraw; cDraw = null; helpLine([]); measure.hidden = true;
+    const pts = d.pts.filter((q, i) => !i || Math.hypot(q[0] - d.pts[i - 1][0], q[1] - d.pts[i - 1][1]) > 0.01);
+    if (d.c) { if (pts.length > 1) { d.c.pts.push(...pts.slice(1)); changed('cables'); } else rebuildCables(); return; }
+    if (pts.length < 2) return;
+    const n = P.cables.length + 1, ty = P.cables[P.cables.length - 1]?.type || 'utp';
+    const c = { id: uid(), name: t('Kabel') + ' ' + n, type: ty, color: CABLE_TYPES[ty][1], from: '', to: '', reserve: 10, pts };
+    P.cables.push(c); selCable = c.id; changed('cables');
+  }
+  function cablesDbl(e) {
+    if (cDraw) return stopDrawing(), renderSide();
+    aim(e); const c = P.cables.find(c => c.id === selCable), p = floorPt(), h = c && p ? handleAt(c, p) : -1;
+    if (h >= 0 && c.pts.length > 2) { c.pts.splice(h, 1); changed('cables'); renderSide(); }
+  }
+  function cableSide() {
+    const c = P.cables.find(c => c.id === selCable), L = c && cableLen(c);
+    const byType = {};
+    for (const k of P.cables) { const l = cableLen(k); (byType[k.type] ||= { m: 0, buy: 0 }).m += l.total; byType[k.type].buy += l.buy; }
+    return `${cDraw ? `<p class="mut">${t('Klik de route in de plattegrond. Dubbelklik of Enter = klaar.')}</p><button id="cdone" class="primary wide">${t('Klaar met tekenen')}</button>`
+        : `<button id="cnew" class="primary wide">+ ${t('Nieuwe kabel')}</button>`}
+      <label class="chk"><input type="checkbox" id="cshow" ${cablesOn ? 'checked' : ''}> ${t('Kabels ook tonen in 3D en bij inrichten')}</label>
+      ${c ? `<h3>${t('Gekozen kabel')}</h3>
+        <label class="fld">${t('Naam')} <input id="cname" value="${esc(c.name)}"></label>
+        <label class="fld">${t('Soort')} <select id="ctype">${Object.keys(CABLE_TYPES).map(k => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${cableName(k)}</option>`).join('')}</select></label>
+        <label class="fld">${t('Kleur')} <input type="color" id="ccol" value="${c.color}"></label>
+        <label class="fld">${t('Van')} <input id="cfrom" value="${esc(c.from)}" placeholder="${t('bijv. meterkast')}"></label>
+        <label class="fld">${t('Naar')} <input id="cto" value="${esc(c.to)}" placeholder="${t('bijv. tv-meubel')}"></label>
+        <label class="fld">${t('Hoogte hele route')} <span><input type="number" id="cy" min="0" max="400" value="${Math.round(c.pts[0][2] * 100)}"> cm</span></label>
+        <details><summary>${t('Hoogte per punt')}</summary><div class="cpts">${c.pts.map((q, i) => `<label>${i ? i === c.pts.length - 1 ? t('Eind') : t('Bocht {n}', { n: i }) : t('Begin')} <span><input type="number" data-cpi="${i}" min="0" max="400" value="${Math.round(q[2] * 100)}"> cm</span></label>`).join('')}</div></details>
+        <label class="fld">${t('Reserve')} <span><input type="number" id="cres" min="0" max="100" value="${c.reserve ?? 10}"> %</span></label>
+        <div class="cstat">
+          <span>${t('Over vloer en muur')}</span><b>${fmtM(L.flat)}</b>
+          <span>${t('Omhoog en omlaag')}</span><b>${fmtM(L.up)}</b>
+          <span>${t('Totale lengte')}</span><b>${fmtM(L.total)}</b>
+          <span>${t('Met reserve')}</span><b>${fmtM(L.withRes)}</b>
+          <span>${t('Kopen')}</span><b class="acc">${fmtM(L.buy)}</b>
+          <span>${t('Door muren')}</span><b>${wallCrossings(c, P.walls) || t('geen')}</b>
+        </div>
+        ${wallCrossings(c, P.walls) ? `<p class="mut small">${t('Op elke plek waar de kabel door een muur gaat heb je een gat of doorvoer nodig.')}</p>` : ''}
+        <div class="two"><button id="cext">${t('Verder tekenen')}</button><button id="crev">${t('Omdraaien')}</button></div>
+        <button id="cdel" class="danger-t wide">${t('Kabel verwijderen')}</button>` : ''}
+      <h3>${t('Kabels')}</h3>
+      ${P.cables.length ? `<ul class="list">${P.cables.map(k => `<li><button data-cid="${k.id}" class="${k.id === selCable ? 'on' : ''}"><i style="background:${k.color}"></i><span>${esc(k.name)}</span><small>${fmtM(cableLen(k).total)}</small></button></li>`).join('')}</ul>
+        <h3>${t('Totaal per soort')}</h3><ul class="plain">${Object.entries(byType).map(([k, v]) => `<li>${cableName(k)}: ${fmtM(v.m)} · ${t('kopen')} ${fmtM(v.buy)}</li>`).join('')}</ul>
+        <button id="ccsv" class="wide">${t('Kabellijst exporteren (CSV)')}</button>` : `<p class="mut">${t('Nog geen kabels.')}</p>`}`;
   }
 
   // ---------- walls ----------
@@ -487,6 +575,12 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       if (calib.length === 2) finishCalib();
     } else if (mode === 'meten' && viewMode === '3d') {
       measureClick();
+    } else if (mode === 'kabels') {
+      if (cDraw) { const last = cDraw.pts[cDraw.pts.length - 1]; cDraw.pts.push([...snapPt(p, last, e.shiftKey), last ? last[2] : 0.05]); return; }
+      const c = P.cables.find(c => c.id === selCable), h = c ? handleAt(c, p) : -1, s = c && h < 0 ? segAt(c, p) : -1;
+      if (s >= 0) c.pts.splice(s + 1, 0, [...snapPt(p, null, e.shiftKey), c.pts[s][2]]); // click on the selected cable = new bend point, drag it right away
+      if (h >= 0 || s >= 0) { cDrag = { c, i: h >= 0 ? h : s + 1, id: e.pointerId, moved: s >= 0 }; el.setPointerCapture(e.pointerId); rebuildCables(); return; }
+      selectCable(cableAt(p));
     } else if (mode === 'meten') {
       const q2 = snapPt(p, measA, e.shiftKey);
       if (!measA) measA = q2; else { addMeasure(measA, q2); measA = null; helpLine([]); renderSide(); }
@@ -503,6 +597,16 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       return;
     }
     if (!p) return;
+    if (cDrag && e.pointerId === cDrag.id) {
+      const { c, i } = cDrag, q2 = snapPt(p, c.pts[i - 1] || c.pts[i + 1], e.shiftKey);
+      c.pts[i] = [...q2, c.pts[i][2]]; cDrag.moved = true; rebuildCables(); showMeasure(e, fmtM(cableLen(c).total));
+      return;
+    }
+    if (cDraw?.pts.length) {
+      const last = cDraw.pts[cDraw.pts.length - 1], q2 = snapPt(p, last, e.shiftKey), pts = [...cDraw.pts, [...q2, last[2]]];
+      helpLine(pts.map(q => [q[0], q[1]])); showMeasure(e, fmtM(cableLen({ pts }).total + (cDraw.c ? cableLen(cDraw.c).total : 0)));
+      return;
+    }
     if (mode === 'meten' && viewMode === '3d') { showMeasure(e, measurePreview()); return; }
     const from = mode === 'muren' ? chain : mode === 'meten' ? measA : null;
     if (from) { const q2 = snapPt(p, from, e.shiftKey); helpLine([from, q2]); showMeasure(e, fmtM(Math.hypot(q2[0] - from[0], q2[1] - from[1]))); }
@@ -511,6 +615,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     else showMeasure(e, '');
   });
   const up = e => {
+    if (cDrag) { if (cDrag.moved) { changed('cables'); renderSide(); } cDrag = null; down = null; ctl().enabled = true; return; }
     if (drag) {
       const g = itemObjs.get(drag.it.id);
       if (drag.moved) { drag.it.x = +g.position.x.toFixed(3); drag.it.z = +g.position.z.toFixed(3); drag.it.y = +g.position.y.toFixed(3) || undefined; changed('none'); select(drag.it.id); }
@@ -520,10 +625,10 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
-  el.addEventListener('dblclick', () => { if (mode === 'muren') stopDrawing(); if (mode === 'kamers') finishRoom(); });
-  el.addEventListener('contextmenu', e => { if (chain || roomPts.length || measA) { e.preventDefault(); stopDrawing(); } });
+  el.addEventListener('dblclick', e => { if (mode === 'kabels') cablesDbl(e); if (mode === 'muren') stopDrawing(); if (mode === 'kamers') finishRoom(); });
+  el.addEventListener('contextmenu', e => { if (chain || roomPts.length || measA || cDraw) { e.preventDefault(); stopDrawing(); } });
 
-  function stopDrawing() { chain = null; roomPts = []; calib = null; measA = null; measA3 = null; helpLine([]); measure.hidden = true; }
+  function stopDrawing() { if (cDraw) finishCable(); chain = null; roomPts = []; calib = null; measA = null; measA3 = null; helpLine([]); measure.hidden = true; }
   function finishRoom() {
     const pts = roomPts.filter((q2, i) => !i || Math.hypot(q2[0] - roomPts[i - 1][0], q2[1] - roomPts[i - 1][1]) > 0.01);
     stopDrawing();
@@ -547,6 +652,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       ${fieldsHtml(optionFields('item', it, P), esc)}
       <label class="elev">${t('Hoogte boven vloer')} <input type="number" id="elev" min="0" max="300" step="1" value="${Math.round((it.y || 0) * 100)}"> cm</label>
       <label class="chk"><input type="checkbox" id="lock" ${it.lock ? 'checked' : ''}> ${t('Vastzetten')}</label>
+      ${base?.design ? `<button data-a="design" class="primary">${t('Ontwerp aanpassen…')}</button>` : ''}
       <div class="row"><button data-a="r90">${t('Draai')} 90°</button><button data-a="r15">${t('Draai')} 15°</button><button data-a="dup">${t('Kopie')}</button><button data-a="del" class="danger-t">${t('Verwijder')}</button></div>`;
   }
   panel.addEventListener('click', e => {
@@ -557,7 +663,10 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (a === 'r90' || a === 'r15') rotateSel(a === 'r90' ? Math.PI / 2 : Math.PI / 12);
     if (a === 'dup') duplicate();
     if (a === 'del') removeSel();
+    if (a === 'design') goDesign(CAT[it.t].design);
   });
+  // to the Meubelmaker screen; the project is saved first and reopened afterwards
+  async function goDesign(id) { await save(); close(); onDesign(id); }
   panel.addEventListener('input', e => {
     const it = P.items.find(i => i.id === sel); if (!it) return;
     if (e.target.id === 'col') { it.col = e.target.value; itemObjs.get(it.id).userData.m?.color.set(it.col); }
@@ -580,6 +689,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (sel) { P.items = P.items.filter(i => i.id !== sel); select(null); changed('items'); }
     else if (selWall) { P.walls = P.walls.filter(w => w.id !== selWall); selWall = null; changed('walls'); renderSide(); }
     else if (selRoom) { P.rooms = P.rooms.filter(r => r.id !== selRoom); selRoom = null; changed('rooms'); renderSide(); }
+    else if (selCable) { P.cables = P.cables.filter(c => c.id !== selCable); selCable = null; changed('cables'); renderSide(); }
   }
   function selectWall(id) { selWall = id; rebuildWalls(); if (mode === 'muren') renderSide(); }
   function selectRoom(id) { selRoom = id; rebuildRooms(); if (mode === 'kamers') renderSide(); }
@@ -656,23 +766,25 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
 
   // ---------- side panel per mode ----------
   function setMode(m) {
-    stopDrawing(); mode = m; selWall = null; selRoom = null; select(null);
+    stopDrawing(); mode = m; selWall = null; selRoom = null; selCable = null; select(null);
     if (m !== 'meubels' && m !== 'meten' && viewMode !== 'top') setView('top'); // measuring also works in 3D
     root.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-    rebuildWalls(); rebuildRooms(); renderSide();
+    rebuildWalls(); rebuildRooms(); rebuildCables(); renderSide();
   }
   const HINTS = () => ({
     meubels: t('Klik of sleep een meubel uit de lijst om het toe te voegen. Klik een meubel in beeld om het te kiezen, sleep om te verplaatsen. Rechtermuis = draaien (3D) of schuiven, scroll = zoomen.'),
     muren: wallKind === 'select' ? t('Klik een muur, raam of deur om hem te bewerken. Kies hiernaast Muur, Raam of Deur om te tekenen.') : t('Klik om te beginnen, klik voor elk volgend punt. Dubbelklik of Esc = stoppen. Shift = vrije hoek. Ramen en deuren teken je over een bestaande muur heen.'),
     kamers: t('Klik de hoeken van een kamer. Klik op het eerste punt of dubbelklik om te sluiten. Klik in een kamer om hem te kiezen (Alt + klik = nieuwe kamer erin).'),
     plattegrond: t('Laad een plattegrond en zet de schaal goed. Teken daarna de muren erover in de modus Muren.'),
+    kabels: t('Kies Nieuwe kabel en klik de route: elk klikpunt is een bocht. Dubbelklik, Enter of Esc = klaar. Klik een kabel om hem te kiezen, sleep de bolletjes om de route aan te passen, klik op de lijn voor een extra bocht, dubbelklik een bolletje om het weg te halen.'),
     meten: t('Klik twee punten om een afstand te meten, in 3D ook op meubels en muren (hoogte telt mee). Bovenaf meet je over de vloer. Esc = stoppen.'),
   });
   const sideState = { q: '', cat: 'all', sort: 'cat' };
   function catalogEntries() {
     const own = Object.entries(P.models).map(([id, m]) => ({ key: 'm:' + id, thumb: 'm:' + id, n: m.name, cat: t('Eigen modellen'), catKey: 'own', w: m.w, d: m.d, kind: 'own' }));
     const lib = packs.flatMap(p => Object.entries(p.models).filter(([id]) => !P.models[id]).map(([id, m]) => ({ key: `lib:${p.id}:${id}`, thumb: 'lib:' + id, n: m.name, cat: m.cat || p.name, catKey: 'pack:' + p.id, w: m.w, d: m.d, kind: 'lib' })));
-    const cat = Object.entries(CAT).map(([k, c]) => ({ key: k, thumb: k, n: t(c.n), cat: t(c.cat), catKey: c.cat, w: c.w, d: c.d, kind: 'cat', order: CATS.indexOf(c.cat) }));
+    const cat = Object.entries(CAT).map(([k, c]) => ({ key: k, thumb: k, n: c.design ? c.n : t(c.n), cat: t(c.cat), catKey: c.cat, w: c.w, d: c.d, kind: 'cat', order: CATS.indexOf(c.cat) }))
+      .sort((a, b) => (CAT[b.key].design ? 1 : 0) - (CAT[a.key].design ? 1 : 0)); // Mijn meubels on top
     return [...own, ...cat, ...lib];
   }
   // the tip fades out after a few seconds and only comes back when it changes (other mode, calibrating)
@@ -699,6 +811,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
           <select id="fsort" aria-label="${t('Sorteren')}">${[['cat', t('Op categorie')], ['az', t('Naam A–Z')], ['za', t('Naam Z–A')], ['small', t('Klein → groot')], ['big', t('Groot → klein')]].map(([k, n]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <div class="two"><button id="imp">${t('3D-model…')}</button><button id="imppack">${t('Modelpakket…')}</button></div>
           <button id="implink" class="ghost wide">${t('3D-model van een link…')}</button>
+          <button id="design" class="primary wide">+ ${t('Eigen meubel ontwerpen…')}</button>
         </div>
         ${list.length ? groups.map(([c, l]) => `${c ? `<h3>${esc(c)}</h3>` : ''}<div class="cat">${l.map(card).join('')}</div>`).join('') : `<p class="mut">${t('Niets gevonden.')}</p>`}`;
       const objFns = {};
@@ -732,6 +845,8 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
           <button id="delr" class="danger-t wide">${t('Kamer verwijderen')}</button>` : `<p class="mut">${t('Klik de hoeken van een nieuwe kamer, of klik in een kamer om hem te bewerken.')}</p>`}
         <h3>${t('Kamers')}</h3><ul class="list">${P.rooms.map(r => `<li><button data-rid="${r.id}" class="${r.id === selRoom ? 'on' : ''}"><i style="background:${r.color}"></i><span>${esc(r.name || t('(naamloos)'))}</span><small>${fmtM2(polyArea(r.pts))}</small></button></li>`).join('')}</ul>
         <p class="mut">${t('Totaal')} ${fmtM2(P.rooms.reduce((s, r) => s + polyArea(r.pts), 0))}</p>`;
+    } else if (mode === 'kabels') {
+      side.innerHTML = cableSide();
     } else if (mode === 'meten') {
       side.innerHTML = `<h3>${t('Metingen')}</h3>${measures.length ? `<ul class="plain">${measures.map((m, i) => `<li>${i + 1}. ${fmtM(m)}</li>`).join('')}</ul><button id="mclear" class="wide">${t('Metingen wissen')}</button>` : `<p class="mut">${t('Nog niets gemeten.')}</p>`}`;
     } else {
@@ -769,6 +884,19 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (tg.id === 'ushow') { P.underlay.show = tg.checked; rebuildUnder(); scheduleSave(); }
     if (tg.id === 'uop') scheduleSave();
     if (tg.id === 'ux' || tg.id === 'uz') { P.underlay[tg.id.slice(1)] = v; rebuildUnder(); scheduleSave(); }
+    const c = P.cables.find(c => c.id === selCable);
+    if (tg.id === 'cshow') { cablesOn = tg.checked; rebuildCables(); }
+    if (!c) return;
+    if (tg.id === 'cname') c.name = tg.value;
+    else if (tg.id === 'ctype') { c.type = tg.value; c.color = CABLE_TYPES[tg.value][1]; }
+    else if (tg.id === 'ccol') c.color = tg.value;
+    else if (tg.id === 'cfrom') c.from = tg.value;
+    else if (tg.id === 'cto') c.to = tg.value;
+    else if (tg.id === 'cy' && v >= 0) for (const q of c.pts) q[2] = v / 100;
+    else if (tg.dataset.cpi && v >= 0) c.pts[+tg.dataset.cpi][2] = v / 100;
+    else if (tg.id === 'cres' && v >= 0) c.reserve = v;
+    else return;
+    changed('cables'); renderSide();
   });
   side.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -780,6 +908,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     }
     if (b.id === 'imp') return importModelFile();
     if (b.id === 'implink') return importModelLink();
+    if (b.id === 'design') return goDesign(null);
     if (b.id === 'imppack') return importPackFile();
     if (b.dataset.kind) { wallKind = b.dataset.kind; stopDrawing(); if (wallKind !== 'select') selectWall(null); renderSide(); }
     if (b.dataset.wk) { const w = P.walls.find(w => w.id === selWall); Object.assign(w, { kind: b.dataset.wk, cap: b.dataset.wk === 'wall' && w.cap }); changed('walls'); renderSide(); }
@@ -789,6 +918,17 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     if (b.dataset.rid) selectRoom(b.dataset.rid);
     if (b.id === 'uimg') loadPlan();
     if (b.id === 'ucal') { calib = []; renderSide(); }
+    if (b.id === 'cnew') newCable();
+    if (b.id === 'cdone') { stopDrawing(); renderSide(); }
+    if (b.dataset.cid) selectCable(b.dataset.cid);
+    const c = P.cables.find(c => c.id === selCable);
+    if (b.id === 'cext' && c) newCable(c);
+    if (b.id === 'crev' && c) { c.pts.reverse(); [c.from, c.to] = [c.to, c.from]; changed('cables'); renderSide(); }
+    if (b.id === 'cdel') removeSel();
+    if (b.id === 'ccsv') {
+      const num = n => n.toLocaleString(locale(), { maximumFractionDigits: 2, useGrouping: false });
+      saveFile((P.name || 'kabels') + ' - kabels.csv', '\ufeff' + cablesCsv(P.cables, P.walls, cableName, num), t('Kabellijst'), 'csv');
+    }
     if (b.id === 'mclear') { clear(gMeas); measures.length = 0; renderSide(); }
     if (b.id === 'udel' && await confirmBox(t('Plattegrond verwijderen?'), t('Je getekende muren en kamers blijven staan.'))) { P.underlay = null; rebuildUnder(); scheduleSave(); renderSide(); }
   });
@@ -1049,6 +1189,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         [t('Plattegrond…'), '', () => { setMode('plattegrond'); loadPlan(); }],
         [t('3D-model…'), '', () => { setMode('meubels'); importModelFile(); }],
         [t('3D-model van een link…'), '', () => { setMode('meubels'); importModelLink(); }],
+        [t('Meubel ontwerpen…'), '', () => goDesign(null)],
         [t('Modelpakket (.zip)…'), '', importPackFile],
         '-', t('Exporteren'),
         [t('PDF…'), '', () => exportMenu('pdf')],
@@ -1098,6 +1239,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
         ...KINDS().map(([kd, n]) => [n, kd === 'wall' ? 'W' : '', () => { wallKind = kd; setMode('muren'); }]),
         [t('Kamer'), '', () => setMode('kamers')],
         [t('Meting'), 'M', () => setMode('meten')],
+        [t('Kabel'), 'K', () => { setMode('kabels'); newCable(); }],
         '-',
         [t('3D-model…'), '', () => { setMode('meubels'); importModelFile(); }],
         [t('3D-model van een link…'), '', () => { setMode('meubels'); importModelLink(); }],
@@ -1113,7 +1255,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
       help: [
         [t('Sneltoetsen'), '?', showShortcuts],
         [t('Instellingen'), '', () => openSettings(rerender)],
-        [t('Zoeken naar updates…'), '', () => checkUpdate()],
+        ...(isTauri ? [[t('Zoeken naar updates…'), '', () => checkUpdate()]] : []), // the web version is always up to date
         [t('Over Huisplanner'), '', showAbout],
       ],
     }[k];
@@ -1215,8 +1357,9 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     else if (c && k === 's') { e.preventDefault(); save().then(() => toast(t('Opgeslagen'))); }
     else if (c && k === 'f') { e.preventDefault(); setMode('meubels'); $('#q', side)?.focus(); }
     else if (c) return;
-    else if (e.key === 'Escape') { closeMenu(); if (chain || roomPts.length || calib || measA) { stopDrawing(); renderSide(); } else { select(null); selectWall(null); selectRoom(null); } }
+    else if (e.key === 'Escape') { closeMenu(); if (chain || roomPts.length || calib || measA || cDraw) { stopDrawing(); renderSide(); } else { select(null); selectWall(null); selectRoom(null); if (selCable) selectCable(null); } }
     else if (e.key === 'Enter' && mode === 'kamers') finishRoom();
+    else if (e.key === 'Enter' && cDraw) { stopDrawing(); renderSide(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') removeSel();
     else if (k === 'r' && sel) rotateSel(e.shiftKey ? Math.PI / 12 : Math.PI / 2);
     else if (k === '1') setView('3d'); else if (k === '2') setView('top'); else if (k === '3') setView('walk');
@@ -1224,6 +1367,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     else if (k === 'l') quick('low');
     else if (k === 'w') { wallKind = 'wall'; setMode('muren'); }
     else if (k === 'm') setMode('meten');
+    else if (k === 'k') setMode('kabels');
     else if (e.key === '?') showShortcuts();
   }
   document.addEventListener('keydown', key);
@@ -1244,6 +1388,7 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
     fit(); setView('3d'); setMode(startMode || 'meubels');
     if (startMode === 'plattegrond' && !P.underlay) loadPlan();
     if (startMode && startMode !== 'meubels') setView('top');
+    if (place && CAT[place]) addItem(place);
     const clock = new THREE.Clock(), fpsEl = $('#fps', root);
     let frames = 0, fpsT = 0;
     renderer.setAnimationLoop(() => {
@@ -1256,5 +1401,5 @@ export function openEditor(root, P, { onBack, onNew, startMode, rerender }) {
   })();
   // debug hooks for automated tests: world -> screen position, surface height
   const toScreen = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(cam), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
-  return { save, P, debug: { scene, walker, surfaceAt, toScreen, get view() { return viewMode; } } };
+  return { save, P, debug: { scene, walker, surfaceAt, toScreen, select, get view() { return viewMode; } } };
 }

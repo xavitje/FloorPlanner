@@ -6,7 +6,8 @@ import { versionAtLeast } from './version.js';
 import { modal, toast, esc } from './util.js';
 import { t } from './i18n.js';
 
-const RELEASES = 'https://github.com/xavitje/FloorPlanner/releases/latest/download';
+// the web version serves the plugins from its own site (no CORS); the desktop app downloads them from GitHub Releases
+const RELEASES = isTauri ? 'https://github.com/xavitje/FloorPlanner/releases/latest/download' : '/plugins';
 
 // quiet = at startup: say nothing when there is no update or no internet
 export async function checkUpdate({ quiet = false } = {}) {
@@ -43,7 +44,7 @@ export async function pluginCatalog(reload) {
   };
   await modal({
     title: t('Plugins zoeken'), ok: t('Sluiten'), cancel: '', wide: true,
-    body: `<p class="mut">${t('Officiële plugins voor Huisplanner. Ze worden gedownload van de Huisplanner-releases op GitHub.')}</p><ul class="packs">${list.map(row).join('') || `<li class="mut">${t('Nog geen plugins.')}</li>`}</ul>`,
+    body: `<p class="mut">${isTauri ? t('Officiële plugins voor Huisplanner. Ze worden gedownload van de Huisplanner-releases op GitHub.') : t('Officiële plugins voor Huisplanner.')}</p><ul class="packs">${list.map(row).join('') || `<li class="mut">${t('Nog geen plugins.')}</li>`}</ul>`,
     onOpen: f => f.addEventListener('click', async e => {
       const b = e.target.closest('[data-get]'); if (!b) return;
       const p = list.find(x => x.id === b.dataset.get);

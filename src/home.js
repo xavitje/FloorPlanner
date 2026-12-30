@@ -1,4 +1,4 @@
-import { listProjects, saveProject, deleteProject, pickFile, saveFile } from './store.js';
+import { listProjects, saveProject, deleteProject, pickFile, saveFile, isTauri } from './store.js';
 import { emptyProject, sampleProject } from './sample.js';
 import { openSettings } from './settings-ui.js';
 import { S } from './settings.js';
@@ -17,6 +17,7 @@ export async function openHome(root, { open, startNew }) {
       <button id="imp">${t('Project importeren')}</button>
       <button id="new" class="primary">${t('Nieuw project')}</button>
     </header>
+    ${isTauri ? '' : `<p class="webnote mut">${t('Je projecten worden in deze browser bewaard. Maak af en toe een back-up met Exporteren.')} <a href="https://github.com/xavitje/FloorPlanner/releases/latest" target="_blank" rel="noopener">${t('Download de desktop-app (Windows en Mac)')}</a></p>`}
     <section class="cards">
       ${list.length ? list.map(p => `
         <article class="card" data-id="${p.id}">

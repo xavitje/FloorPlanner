@@ -1,3 +1,4 @@
+import { isTauri } from './store.js';
 import { S, DEFAULTS, setSettings } from './settings.js';
 import { listPacks, deletePack, savePack, pickFile } from './store.js';
 import { importPack } from './library.js';
@@ -23,7 +24,7 @@ export async function openSettings() {
         <label class="fld">${t('Thema')} ${opt('theme', S.theme, [['system', t('Systeem')], ['light', t('Licht')], ['dark', t('Donker')]])}</label>
         <label class="fld">${t('Beeldkwaliteit')} ${opt('quality', S.quality, [['low', t('Snel (lichte computers)')], ['normal', t('Normaal')], ['high', t('Mooi (met schaduwen)')]])}</label>
       </div>
-      <label class="chk"><input type="checkbox" name="autoUpdate" ${S.autoUpdate ? 'checked' : ''}> ${t('Bij het starten zoeken naar updates')}</label>
+      ${isTauri ? `<label class="chk"><input type="checkbox" name="autoUpdate" ${S.autoUpdate ? 'checked' : ''}> ${t('Bij het starten zoeken naar updates')}</label>` : ''}
       <label class="chk"><input type="checkbox" name="fps" ${S.fps ? 'checked' : ''}> ${t('Snelheid tonen (FPS) in de 3D-weergave')}</label>
       <h3>${t('Tekenen')}</h3>
       <div class="grid2">
@@ -84,7 +85,7 @@ export async function openSettings() {
   });
   if (!v) return;
   const n = k => (isFinite(+v[k]) && v[k] !== '' ? +v[k] : S[k]);
-  setSettings({ lang: v.lang, theme: v.theme, quality: v.quality, grid: n('grid'), wallH: n('wallH'), wallTh: n('wallTh'), snap: v.snap, labels: v.labels, speed: n('speed'), sens: n('sens'), eye: n('eye'), fps: v.fps, autoUpdate: v.autoUpdate });
+  setSettings({ lang: v.lang, theme: v.theme, quality: v.quality, grid: n('grid'), wallH: n('wallH'), wallTh: n('wallTh'), snap: v.snap, labels: v.labels, speed: n('speed'), sens: n('sens'), eye: n('eye'), fps: v.fps, autoUpdate: isTauri ? v.autoUpdate : S.autoUpdate });
 }
 
 // Plugins are loaded once at start-up, so changes need a reload (the open project is saved first).
@@ -93,7 +94,7 @@ export async function reloadApp() { try { await window.__editor?.save(); } catch
 export function showShortcuts() {
   const rows = [
     ['1 / 2 / 3', t('3D / bovenaanzicht / rondlopen')], ['F', t('Alles in beeld')], ['L', t('Muren laag')],
-    ['W', t('Muren tekenen')], ['M', t('Meten')], ['Ctrl+F', t('Meubel zoeken')],
+    ['W', t('Muren tekenen')], ['M', t('Meten')], ['K', t('Kabels leggen')], ['Ctrl+F', t('Meubel zoeken')],
     ['Ctrl+Z / Ctrl+Y', t('Ongedaan maken / opnieuw')], ['Ctrl+D', t('Dupliceren')], ['R / Shift+R', t('Draaien 90° / 15°')],
     ['Delete', t('Verwijderen')], ['Esc', t('Stoppen met tekenen of selectie opheffen')], ['Shift', t('Vrije hoek tijdens tekenen')], ['Ctrl+S', t('Opslaan')],
     ['WASD', t('Lopen (rondlopen)')], ['E', t('Deur open/dicht (rondlopen)')],

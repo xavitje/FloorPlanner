@@ -22,6 +22,7 @@ export function renderThumb(obj) {
   scene.remove(obj);
   return r.domElement.toDataURL('image/png');
 }
+export const forgetThumb = key => cache.delete(key); // after a design changed
 export function thumbFor(key, objFn) {
   if (!cache.has(key)) cache.set(key, renderThumb(objFn ? objFn() : build(key)));
   return cache.get(key);

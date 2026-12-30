@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
-    "test": "node tests/catalog.test.mjs && node tests/sun.test.mjs && node tests/migrate.test.mjs",
+    "test": "node tests/catalog.test.mjs && node tests/sun.test.mjs && node tests/migrate.test.mjs && node tests/texnames.test.mjs && node tests/cables.test.mjs",
     "plugins": "node scripts/build-plugins.mjs",
     "screens": "node tests/screens.mjs"
   },

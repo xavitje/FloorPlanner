@@ -357,10 +357,12 @@ export default function activate(api) {
   // sofas: loose back cushions that lean against the frame, filled seat cushions, round arms (like a real sectional)
   function sofa(g, main) {
     const near = (a, v) => Math.abs(a - v) < 0.02;
-    for (const o of meshes(g).filter(o => o.material === main && o.geometry.type === 'BoxGeometry')) {
+    // the item's own fabric, or a texture imported in the Meubelmaker ('custom')
+    for (const o of meshes(g).filter(o => (o.material === main || o.material.name === 'custom') && o.geometry.type === 'BoxGeometry')) {
+      const mat = o.material;
       const b = boxOf(o), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
       if (near(b.min.y, 0.5) && Math.min(s.x, s.z) < 0.25) { // back cushion -> big soft pillow resting on the seat
-        const m = new THREE.Mesh(pillowGeometry(0.35), main), H = s.y + 0.1, alongX = s.x < s.z;
+        const m = new THREE.Mesh(pillowGeometry(0.35), mat), H = s.y + 0.1, alongX = s.x < s.z;
         m.castShadow = m.receiveShadow = true;
         if (alongX) { m.quaternion.setFromAxisAngle(V3.set(0, 1, 0), Math.PI / 2); m.scale.set(s.z + 0.05, H, 0.24); }
         else m.scale.set(s.x + 0.05, H, 0.24);
@@ -369,8 +371,9 @@ export default function activate(api) {
         m.position.set(c.x, 0.53 + H / 2, c.z);
         if (alongX) m.position.x -= back * 0.03; else m.position.z -= back * 0.03;
         o.parent?.remove(o); g.add(m);
-      } else if (near(b.min.y, 0.38) && near(b.max.y, 0.5)) { soften(o, 0.06); piping(g, o, s, c, main); } // seat cushion: crowned, with welts
+      } else if (near(b.min.y, 0.38) && near(b.max.y, 0.5)) { soften(o, 0.06); piping(g, o, s, c, mat); } // seat cushion: crowned, with welts
       else soften(o, b.min.y < 0.2 ? 0.035 : 0.08); // base and frame / arms
+      if (mat.name === 'custom') uvMetres(o.geometry); // rounded geometry: texture at its real size again
     }
   }
   const screenM = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.08, metalness: 0.3, name: 'screen' }); // a switched-off TV is glossy black
@@ -411,7 +414,8 @@ export default function activate(api) {
   }
   api.onItem((g, it, ctx) => {
     if (!on(ctx) || it.t.startsWith('m:')) return;
-    const c = api.catalog[it.t]; if (!c) return;
+    const c0 = api.catalog[it.t]; if (!c0) return;
+    const c = c0.like ? { ...c0, cat: c0.like } : c0; // own designs (Meubelmaker) are treated like the category they resemble
     const pick = ctx.get(it, 'mat', 'auto'), id = pick !== 'auto' && FURN[pick] ? pick : autoMain(it, c);
     const color = it.col || '#' + new THREE.Color(c.c).getHexString();
     const main = id ? make(FURN[id], color) : null; // own material per item, so the colour picker can change it live

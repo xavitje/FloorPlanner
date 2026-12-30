@@ -1,6 +1,6 @@
 // Project files carry a format version. Older files are brought up to date step by step when they are opened,
 // so a change in the data model never breaks someone's saved apartment.
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
 
 const STEPS = {
   // 1 → 2: fields added after the first release (own models, plugin options, layouts, sun) get their empty defaults
@@ -9,6 +9,8 @@ const STEPS = {
     p.underlay ??= null;
     for (const w of p.walls) w.kind ||= 'wall';
   },
+  // 2 → 3: cable routes (v0.6)
+  2: p => { p.cables ||= []; },
 };
 
 export function migrate(p) {

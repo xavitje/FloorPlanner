@@ -10,14 +10,16 @@ async function tauri() {
     await fs.mkdir('projects', { baseDir: fs.BaseDirectory.AppData, recursive: true });
     await fs.mkdir('library', { baseDir: fs.BaseDirectory.AppData, recursive: true });
     await fs.mkdir('plugins', { baseDir: fs.BaseDirectory.AppData, recursive: true });
+    await fs.mkdir('designs', { baseDir: fs.BaseDirectory.AppData, recursive: true });
+    await fs.mkdir('materials', { baseDir: fs.BaseDirectory.AppData, recursive: true });
   }
   return { fs, dlg, base: { baseDir: fs.BaseDirectory.AppData } };
 }
 
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('huisplanner', 3);
-    r.onupgradeneeded = () => { for (const n of ['projects', 'library', 'plugins']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
+    const r = indexedDB.open('huisplanner', 5);
+    r.onupgradeneeded = () => { for (const n of ['projects', 'library', 'plugins', 'designs', 'materials']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
@@ -58,6 +60,11 @@ export const listProjects = () => listAll('projects');
 export const saveProject = p => { p.updated = Date.now(); return put('projects', p); };
 export const deleteProject = id => del('projects', id);
 export const listPacks = () => listAll('library');
+export const listDesigns = () => listAll('designs');
+export const saveDesign = d => { d.updated = Date.now(); return put('designs', d); };
+export const deleteDesign = id => del('designs', id);
+export const listMaterials = () => listAll('materials');
+export const saveMaterial = m => { m.updated = Date.now(); return put('materials', m); };
 export const savePack = p => put('library', p);
 export const deletePack = id => del('library', id);
 
@@ -119,10 +126,12 @@ export async function saveFile(name, data, label, ext) {
 // Download a file from the web (model from a link). In the app this goes through Tauri's http plugin, so other sites' CORS rules don't block it.
 export async function download(url, maxBytes = 150e6) {
   let u;
-  try { u = new URL(url.trim()); } catch { throw new Error('Geen geldige link'); }
+  try { u = new URL(url.trim(), location.href); } catch { throw new Error('Geen geldige link'); } // relative = the web version's own site
   if (!/^https?:$/.test(u.protocol)) throw new Error('Alleen http- of https-links');
   const get = isTauri ? (await import('@tauri-apps/plugin-http')).fetch : fetch;
-  const r = await get(u.href, { method: 'GET' });
+  let r;
+  try { r = await get(u.href, { method: 'GET' }); }
+  catch (e) { if (isTauri) throw e; throw new Error('Deze site staat downloaden vanuit de browser niet toe. Download het bestand zelf en kies dan 3D-model…'); }
   if (!r.ok) throw new Error(`Download mislukt (${r.status})`);
   if (+r.headers.get('content-length') > maxBytes) throw new Error('Bestand te groot');
   const bytes = new Uint8Array(await r.arrayBuffer());
